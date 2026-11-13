@@ -57,6 +57,12 @@ export type SessionOptions = {
   recorder: string;
   capture: Required<CaptureConfig>;
   /**
+   * Whether the clip asked for a guide (`guide: true`), and so whether each
+   * step's control is read for `controls.json`. Off, the page is asked
+   * nothing about its controls.
+   */
+  guide: boolean;
+  /**
    * Capture at CSS scale rather than device scale, for a cheap look at a clip
    * while writing it. The page is not told: same viewport, same device pixel
    * ratio, same layout, same code paths — only the screenshot is smaller.
@@ -1214,7 +1220,7 @@ export class RecordingSession {
     // which for typeInto's own typing is the typeInto.
     const steps = this.timeline.steps ?? [];
     const index = String(steps.length - 1);
-    const reading = this.options.capture.controls !== false;
+    const reading = this.options.guide;
     if (reading && steps.length > 0 && (await typingIsSecret(this.page))) {
       this.secretSteps.add(index);
     }
@@ -1404,8 +1410,9 @@ export class RecordingSession {
       // the page has arrived, before anything moves. The read writes nothing
       // and spends no page time (see `controls.ts`), which the recordings'
       // hashes before and after it was added are the proof of.
-      // `capture.controls: false` skips it, and the page is asked nothing.
-      if (this.options.capture.controls !== false) {
+      // Only for a clip that asked for a guide; otherwise the page is asked
+      // nothing.
+      if (this.options.guide) {
         const control = await readControl(locator);
         // The author's own name for a control the page leaves unnamed,
         // given in the clip with `.describe()`. Playwright keeps it on the

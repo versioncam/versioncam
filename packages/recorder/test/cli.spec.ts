@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { noNamesMessage } from "../src/cli/commands/guide.js";
 import { ffprobeSync } from "../src/render/ffmpeg.js";
 import { FIXTURE_RECORDING } from "./support.js";
 
@@ -965,6 +966,21 @@ test.describe("the versioncam CLI", () => {
     expect(status).toBe(1);
     expect(stderr).toContain("No clips found");
     expect(stderr).not.toContain("--draft");
+  });
+
+  // A clip records no names unless it asks for a guide, so a guide of one
+  // that did not ask has nothing to say. The command says which line to add
+  // and fails, rather than making a guide of pictures without words.
+  test("guide on a clip that did not ask for one says which line to add", () => {
+    const dir = appDirWithRecording([]);
+    // A film newer than the recording, so the check this test is about is
+    // the one that answers.
+    mkdirSync(join(dir, ".versioncam", "out"), { recursive: true });
+    writeFileSync(join(dir, ".versioncam", "out", "buttons.mp4"), "film");
+    const { status, stderr } = run(["guide", "buttons"], dir);
+    expect(status).toBe(1);
+    expect(stderr).toBe(noNamesMessage("buttons"));
+    expect(stderr).toContain('clip("buttons", { title: "…", guide: true }, …)');
   });
 
   test("sheet --at-marks samples the beats, and says which frames", () => {

@@ -10,7 +10,10 @@ import { clip } from "versioncam";
  */
 export default clip(
   "01-create-a-shipment",
-  { title: "Create a shipment", seed: 11 },
+  // `guide: true`: this clip also has a written guide, made by `npx
+  // versioncam guide 01-create-a-shipment` from what each step's control is
+  // called. It changes no frame of the film.
+  { title: "Create a shipment", seed: 11, guide: true },
   async (s) => {
     await s.open("/");
     s.caption("Create a shipment");

@@ -65,9 +65,7 @@ export async function guide(argv: string[]): Promise<number> {
   }
   const controlsFile = join(dir, CONTROLS_FILE);
   if (!existsSync(controlsFile)) {
-    process.stderr.write(
-      `The recording of "${id}" doesn't say what its controls are called, because an older version of versioncam made it. Run \`npx versioncam record ${id}\`, then run this command again.\n`,
-    );
+    process.stderr.write(noNamesMessage(id));
     return 1;
   }
   // Read now, before the output folder is emptied: the earlier guide may be
@@ -155,4 +153,17 @@ export async function guide(argv: string[]): Promise<number> {
     return 1;
   }
   return 0;
+}
+
+/**
+ * What `guide` says about a recording with no `controls.json`: the clip did
+ * not ask for a guide, so nothing was read. The fix is one line in the clip,
+ * and the message shows it, since the line is the whole of the answer.
+ */
+export function noNamesMessage(id: string): string {
+  return (
+    `The recording of "${id}" has nothing for a guide, because its clip doesn't ask for one. ` +
+    `Add \`guide: true\` to the clip's options, as in \`clip("${id}", { title: "…", guide: true }, …)\`, ` +
+    `then run \`npx versioncam record ${id}\` and this command again.\n`
+  );
 }

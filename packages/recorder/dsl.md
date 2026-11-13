@@ -17,6 +17,15 @@ Three rules apply everywhere:
 Durations are in milliseconds, except a caption's, which are in seconds. A
 point is `[x, y]` in viewport pixels, and a rect is `{ x, y, w, h }`.
 
+## A clip with a guide
+
+`clip(id, { title, guide: true }, body)` asks for a written guide of the
+clip. While it records, the recorder reads what each step's control is
+called, the words on screen and the name a screen reader hears, and keeps
+that beside the timeline in `controls.json`. `versioncam guide <id>` makes
+the guide from it. A clip without `guide: true` is recorded with no read and
+no `controls.json`. The read changes no frame of the film.
+
 ## Locators
 
 A locator resolves when it is used, not when it is written. It waits up to 15
@@ -57,9 +66,9 @@ most likely to change.
 
 Every locator is a Playwright `Locator`, so a control the page gives no name
 can be named in the clip with Playwright's `.describe()`:
-`s.css(".monaco-editor >> nth=0").describe("the left editor")`. Then
-`versioncam guide` says "Click the left editor." instead of pointing at the
-picture. Words the control shows on the screen still come first, and a
+`s.css(".monaco-editor >> nth=0").describe("the left editor")`. In a clip
+with `guide: true`, the guide then says "Click the left editor." instead of
+pointing at the picture. Words the control shows on the screen still come first, and a
 failure still prints the selector.
 
 ## Time
@@ -100,7 +109,7 @@ a `settle` gives it that time.
 
 | Option | Default | What it does |
 |---|---|---|
-| `guide` | none | What a reader does here, in your words, when `fn` does something a person would do that the film can't show: `{ guide: "Paste your JSON into the left editor." }`. `versioncam guide` prints it as a step of its own. Without it, off-camera work is setup and the guide leaves it out. |
+| `guide` | none | What a reader does here, in your words, when `fn` does something a person would do that the film can't show: `{ guide: "Paste your JSON into the left editor." }`. In a clip with `guide: true`, the guide prints it as a step of its own. Without it, off-camera work is setup and the guide leaves it out. |
 
 ## Navigation
 

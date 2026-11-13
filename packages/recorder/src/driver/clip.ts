@@ -43,6 +43,19 @@ export type ClipOptions = {
    * `transitions: "zero"`.
    */
   capture?: CaptureConfig;
+  /**
+   * Make a written guide of this clip possible: while it records, the
+   * recorder reads what each step's control is called (its words on screen,
+   * the name a screen reader hears, the author's `.describe()`) and keeps
+   * that, with what each step typed or pressed, in `controls.json` beside
+   * the timeline, which is what `versioncam guide` reads.
+   *
+   * Off unless a clip asks, so a clip nobody makes a guide of is recorded
+   * exactly as before: the page is asked nothing about its controls, typing
+   * is not checked for secrets, and no `controls.json` is written. The read
+   * changes no frame either way.
+   */
+  guide?: boolean;
 };
 
 export type ClipBody = (session: RecordingSession) => Promise<void>;
@@ -145,6 +158,14 @@ export async function runClip(
   // clip asking for 60 would quietly cost four times what the flag promises.
   const fps = draft ? 15 : (options.fps ?? config.fps);
   const capture = { ...config.capture, ...options.capture };
+  // A clip's options are checked nowhere else, and a guide asked for as
+  // "yes" would otherwise quietly read nothing. Before anything is opened.
+  if (options.guide !== undefined && typeof options.guide !== "boolean") {
+    throw new Error(
+      `Clip "${id}": \`guide\` must be true or false, got ${JSON.stringify(options.guide)}.`,
+    );
+  }
+  const guide = options.guide === true;
 
   // Made first, because it refuses a clip told to replay a file that does
   // not exist, and nothing is open yet to close.
@@ -182,12 +203,6 @@ export async function runClip(
   if (!isTransitions(transitions)) {
     throw new Error(
       `Clip "${id}": \`capture.transitions\` must be "play" or "zero", got ${JSON.stringify(transitions)}.`,
-    );
-  }
-  // The same for the name read, whose switch is a plain true or false.
-  if (capture.controls !== undefined && typeof capture.controls !== "boolean") {
-    throw new Error(
-      `Clip "${id}": \`capture.controls\` must be true or false, got ${JSON.stringify(capture.controls)}.`,
     );
   }
   await page.addInitScript(MUTATION_COUNTER_SCRIPT);
@@ -279,6 +294,7 @@ export async function runClip(
     appCommit: appCommit(config.root),
     recorder: RECORDER_VERSION,
     capture,
+    guide,
     draft,
     config,
     replay,
@@ -312,9 +328,9 @@ export async function runClip(
     writeSettles(dir, session.settles);
     const { targets, controls } = session.evidence();
     writeTargets(dir, targets);
-    // With the read switched off there is nothing to write, and no file is
-    // what tells `guide` so.
-    if (capture.controls !== false) writeControls(dir, controls);
+    // A clip that asks for no guide has nothing to write, and no file is
+    // what tells `versioncam guide` so.
+    if (guide) writeControls(dir, controls);
     replay?.write();
     return { timeline, dir, cost: session.cost, settles: session.settles };
   } catch (error) {
@@ -328,7 +344,7 @@ export async function runClip(
     try {
       writeSettles(dir, session.settles);
       writeTargets(dir, evidence.targets);
-      if (capture.controls !== false) writeControls(dir, evidence.controls);
+      if (guide) writeControls(dir, evidence.controls);
     } catch {
       // Said by the error on its way up, which is the more useful of the two.
     }

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DSL_FILE } from "../src/cli/commands/dsl.js";
+import { noNamesMessage } from "../src/cli/commands/guide.js";
 import { argumentsSaid } from "../src/driver/controls.js";
 import { launchBrowser } from "../src/driver/launch.js";
 import { RecordingSession } from "../src/driver/session.js";
@@ -99,6 +100,7 @@ test("the members documented under camera are the ones it has", async () => {
       outputDir: join(config.recordingsDir, "dsl"),
       appCommit: "unknown",
       capture: config.capture,
+      guide: false,
       draft: false,
       config,
     });
@@ -158,4 +160,18 @@ test("the options documented for offCamera are the ones a recording keeps", () =
     Object.fromEntries(documented.map((name) => [name, "words"])),
   ]);
   expect(Object.keys(kept ?? {}).sort()).toEqual([...documented].sort());
+});
+
+/**
+ * A clip asks for its guide with one option, and the reference and the
+ * guide command's refusal must name the same one: an author reads either,
+ * and a line that works in one and not the other is an hour lost.
+ */
+test("dsl.md and the guide command name the same option for a guide", () => {
+  const reference = readFileSync(DSL_FILE, "utf8");
+  expect(reference).toContain("## A clip with a guide");
+  expect(reference).toContain("`clip(id, { title, guide: true }, body)`");
+  expect(noNamesMessage("x")).toContain(
+    'clip("x", { title: "…", guide: true }, …)',
+  );
 });

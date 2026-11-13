@@ -75,7 +75,12 @@ function serve(root: string): Promise<Server> {
 
 const signingIn = clip(
   "sign-in-guide",
-  { title: "Sign in", viewport: { width: 1000, height: 700 }, seed: 3 },
+  {
+    title: "Sign in",
+    viewport: { width: 1000, height: 700 },
+    seed: 3,
+    guide: true,
+  },
   async (s: RecordingSession) => {
     await s.offCamera(installFixtureRoutes);
     await s.open("/sign-in.html");

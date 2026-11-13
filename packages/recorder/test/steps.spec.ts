@@ -124,7 +124,12 @@ test("a recording keeps what each step's control is called, beside the timeline"
     const key = "sk-also-not-written";
     const signingIn = clip(
       "controls",
-      { title: "Controls", viewport: { width: 1000, height: 700 }, seed: 3 },
+      {
+        title: "Controls",
+        viewport: { width: 1000, height: 700 },
+        seed: 3,
+        guide: true,
+      },
       async (s: RecordingSession) => {
         await s.offCamera(installFixtureRoutes);
         await s.open("/sign-in.html");
@@ -188,32 +193,34 @@ test("a recording keeps what each step's control is called, beside the timeline"
 });
 
 /**
- * `capture.controls: false` records as 0.8.1 did: the page is asked nothing
- * about its controls and no `controls.json` is written. The frames are the
- * same either way, which is the claim the read rests on and the reason the
- * switch exists: when a recording will not reproduce, it rules the read out.
+ * The read is asked for by the clip. A clip without `guide: true` records as
+ * 0.8.1 did: the page is asked nothing about its controls and no
+ * `controls.json` is written. With it, the frames and the timeline are the
+ * same, which is the claim the read rests on.
  */
-test("with capture.controls off, nothing is read and the frames are the same", async () => {
+test("only a clip with guide: true is read, and its frames are the same", async () => {
   test.setTimeout(90_000);
   const browser = await launchBrowser();
   try {
-    const signingIn = clip(
-      "controls-off",
-      {
-        title: "Controls off",
-        viewport: { width: 1000, height: 700 },
-        seed: 3,
-      },
-      async (s: RecordingSession) => {
-        await s.offCamera(installFixtureRoutes);
-        await s.open("/sign-in.html");
-        await s.typeInto(s.byLabel("Email"), "mira@example.com");
-        await s.press("Tab");
-        await s.type("hunter2");
-        await s.click(s.byRole("button", { name: "Sign in" }));
-        await s.hold(200);
-      },
-    );
+    const signingIn = (guide: boolean) =>
+      clip(
+        "guide-or-not",
+        {
+          title: "Guide or not",
+          viewport: { width: 1000, height: 700 },
+          seed: 3,
+          ...(guide ? { guide } : {}),
+        },
+        async (s: RecordingSession) => {
+          await s.offCamera(installFixtureRoutes);
+          await s.open("/sign-in.html");
+          await s.typeInto(s.byLabel("Email"), "mira@example.com");
+          await s.press("Tab");
+          await s.type("hunter2");
+          await s.click(s.byRole("button", { name: "Sign in" }));
+          await s.hold(200);
+        },
+      );
     // The frame each recording shows, by the bytes of its state, and the
     // timeline without the commit and version it was made by.
     const frames = (dir: string) => {
@@ -230,18 +237,24 @@ test("with capture.controls off, nothing is read and the frames are the same", a
       };
     };
 
-    const on = await runClip(browser, testConfig(), signingIn);
-    const off = await runClip(
-      browser,
-      testConfig({ capture: { controls: false } }),
-      signingIn,
-    );
-    expect(existsSync(join(on.dir, "controls.json"))).toBe(true);
-    expect(existsSync(join(off.dir, "controls.json"))).toBe(false);
-    const [a, b] = [frames(on.dir), frames(off.dir)];
+    const plain = await runClip(browser, testConfig(), signingIn(false));
+    const read = await runClip(browser, testConfig(), signingIn(true));
+    expect(existsSync(join(plain.dir, "controls.json"))).toBe(false);
+    expect(existsSync(join(read.dir, "controls.json"))).toBe(true);
+    const [a, b] = [frames(plain.dir), frames(read.dir)];
     expect(b.timeline).toBe(a.timeline);
     expect(b.frames.length).toBe(a.frames.length);
     expect(b.frames.every((frame, i) => frame === a.frames[i])).toBe(true);
+
+    // A clip's options are checked nowhere else, so a typo says so.
+    const yes = clip(
+      "guide-yes",
+      { title: "Yes", guide: "yes" as unknown as boolean },
+      async () => undefined,
+    );
+    await expect(runClip(browser, testConfig(), yes)).rejects.toThrow(
+      'Clip "guide-yes": `guide` must be true or false, got "yes".',
+    );
   } finally {
     await browser.close();
   }
@@ -259,7 +272,12 @@ test("a recording keeps the author's description and off-camera words", async ()
   try {
     const described = clip(
       "described",
-      { title: "Described", viewport: { width: 1000, height: 700 }, seed: 3 },
+      {
+        title: "Described",
+        viewport: { width: 1000, height: 700 },
+        seed: 3,
+        guide: true,
+      },
       async (s: RecordingSession) => {
         await s.offCamera(installFixtureRoutes);
         await s.open("/sign-in.html");
