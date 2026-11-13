@@ -141,11 +141,37 @@ const VISIBLE_LABEL = (el: Element): string | null => {
       }
     }
     if (!visible) return null;
-    const first = ((node as HTMLElement).innerText ?? "")
+    const lines = ((node as HTMLElement).innerText ?? "")
       .split("\n")
       .map((line) => line.replace(/\s+/g, " ").trim())
-      .find(Boolean);
-    return first && first.length <= LONGEST ? first : null;
+      .filter(Boolean);
+    const first = lines[0];
+    // A name has a letter or a digit in it: "{" is the first line of a
+    // document, not what anyone calls the editor.
+    if (!first || first.length > LONGEST || !/[\p{L}\p{N}]/u.test(first)) {
+      return null;
+    }
+    // Several lines on something that is not a control (a div, an editor) are
+    // its content. A button or a tab with a second line (a count, a hint)
+    // keeps its first.
+    const control =
+      ["BUTTON", "A", "SUMMARY", "LABEL", "OPTION"].includes(node.tagName) ||
+      /^(button|link|tab|menuitem|menuitemcheckbox|menuitemradio|option|treeitem|switch|checkbox|radio)$/.test(
+        node.getAttribute("role") ?? "",
+      );
+    if (lines.length > 1 && !control) return null;
+    // Capitals a stylesheet put there (text-transform) are how the words
+    // look, not how they are written: a sentence says "Templates", as the
+    // page's own text does, rather than shouting "TEMPLATES".
+    const written = (node.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (
+      first === first.toUpperCase() &&
+      written.toUpperCase().startsWith(first) &&
+      written.slice(0, first.length) !== first
+    ) {
+      return written.slice(0, first.length);
+    }
+    return first;
   };
   // The text of a `<label>` without the control inside it.
   const labelText = (label: HTMLLabelElement): string | null => {

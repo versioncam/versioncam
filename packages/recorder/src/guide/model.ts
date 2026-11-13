@@ -1,7 +1,7 @@
 import { evalCamera } from "../core/camera.js";
 import type { Rect, Timeline } from "../core/timeline.js";
 import type { Controls, Targets } from "../driver/reports.js";
-import { GUIDE_CALLS, sentenceFor } from "./sentences.js";
+import { GUIDE_CALLS, bold, sentenceFor } from "./sentences.js";
 
 /**
  * A guide: the clip's steps in words, each with the picture of its control,
@@ -163,7 +163,8 @@ export function buildGuide(
       (p) => p.kind === "down" && p.t >= t && p.t < end,
     );
 
-    const n = steps.length + 1;
+    // Numbered once the list is final: steps can still merge below.
+    const n = 0;
     const guideStep: GuideStep = {
       n,
       step: index,
@@ -208,10 +209,7 @@ export function buildGuide(
             h: PRESS_BOX,
           }
         : undefined);
-    if (box) {
-      guideStep.box = box;
-      guideStep.crop = `steps/${numbered(n)}.png`;
-    }
+    if (box) guideStep.box = box;
     if (box && down) {
       const spot = throughCamera(box, evalCamera(timeline.camera, down.t));
       if (spot) {
@@ -224,6 +222,12 @@ export function buildGuide(
       }
     }
     steps.push(guideStep);
+  });
+
+  const merged = replacements(steps);
+  merged.forEach((step, i) => {
+    step.n = i + 1;
+    if (step.box) step.crop = `steps/${numbered(step.n)}.png`;
   });
 
   // The recorder labels the settle of each `open` itself; that is the start,
@@ -255,7 +259,7 @@ export function buildGuide(
     fps,
     ...(options.filmSize ? { film: options.filmSize } : {}),
     ...(start ? { start } : {}),
-    steps,
+    steps: merged,
     beats,
   };
 }
@@ -315,4 +319,53 @@ export function outline(guide: Guide): OutlineItem[] {
   });
   for (; b < beats.length; b += 1) items.push({ kind: "beat", beat: beats[b] });
   return items;
+}
+
+/** Roles of a field a reader types into. */
+const FIELDS: ReadonlySet<string> = new Set([
+  "textbox",
+  "searchbox",
+  "combobox",
+  "spinbutton",
+]);
+
+/**
+ * The usual way a clip edits a field that already holds text: click it,
+ * select everything, type. Three steps for one thing a reader does, so they
+ * read as one: 'Replace the text in **Name** with "Mira Halloran".' Only
+ * when all three are about the same field, and never for a secret, whose
+ * text the guide does not print. The step keeps the click's press, picture
+ * and mark, which is where the reader starts.
+ */
+function replacements(steps: GuideStep[]): GuideStep[] {
+  const out: GuideStep[] = [];
+  for (let i = 0; i < steps.length; i += 1) {
+    const [click, select, typing] = [steps[i], steps[i + 1], steps[i + 2]];
+    const field = click.control?.label ?? click.control?.name;
+    const same =
+      typing &&
+      (typing.control?.label ?? typing.control?.name) === field &&
+      typing.text !== undefined;
+    if (
+      click.call === "click" &&
+      field &&
+      FIELDS.has(click.control?.role ?? "") &&
+      select?.call === "press" &&
+      /^(ControlOrMeta|Control|Meta)\+a$/i.test(select.key ?? "") &&
+      select.times === undefined &&
+      (typing?.call === "type" || typing?.call === "typeInto") &&
+      same
+    ) {
+      out.push({
+        ...click,
+        sentence: `Replace the text in ${bold(field)} with "${typing.text}".`,
+        text: typing.text,
+        note: click.note ?? select.note ?? typing.note,
+      });
+      i += 2;
+      continue;
+    }
+    out.push(click);
+  }
+  return out;
 }

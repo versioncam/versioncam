@@ -197,6 +197,32 @@ describe("buildGuide, keys and names", () => {
     ]);
   });
 
+  it("reads click, select everything and type in one field as one step", () => {
+    const timeline = shipment();
+    timeline.steps = [
+      { frame: 0, call: "open" },
+      { frame: 25, call: "click" },
+      { frame: 70, call: "press" },
+      { frame: 70, call: "type" },
+      { frame: 140, call: "click" },
+    ];
+    const guide = buildGuide(
+      timeline,
+      { "1": targets["3"], "4": targets["7"] },
+      {
+        "0": { path: "/" },
+        "1": { role: "textbox", name: "Name", label: "Name" },
+        "2": { key: "ControlOrMeta+a" },
+        "3": { role: "textbox", name: "Name", label: "Name", text: "Mira" },
+        "4": { role: "button", name: "Save", label: "Save" },
+      },
+    );
+    expect(guide.steps.map((s) => [s.n, s.sentence, s.crop])).toEqual([
+      [1, 'Replace the text in **Name** with "Mira".', "steps/01.png"],
+      [2, "Click **Save**.", "steps/02.png"],
+    ]);
+  });
+
   it("prints the words on the control and keeps both names", () => {
     const guide = buildGuide(shipment(), targets, {
       ...controls,

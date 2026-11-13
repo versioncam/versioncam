@@ -133,6 +133,7 @@ test("a recording keeps what each step's control is called, beside the timeline"
         await s.type(key);
         await s.click(s.byRole("button", { name: "Sign in" }));
         await s.click(s.byTestId("more"));
+        await s.click(s.byTestId("doc"));
         await s.hold(200);
       },
     );
@@ -148,6 +149,7 @@ test("a recording keeps what each step's control is called, beside the timeline"
       "typeInto",
       "press",
       "type",
+      "click",
       "click",
       "click",
       "hold",
@@ -175,6 +177,8 @@ test("a recording keeps what each step's control is called, beside the timeline"
       "6": { role: "button", name: "Sign in", label: "Sign in" },
       "7": { role: "button" },
     });
+    // Step 8 clicked a block of text: no control, and no name.
+    expect(controls["8"]).toBeUndefined();
     expect(raw).not.toContain(secret);
     expect(raw).not.toContain(key);
   } finally {

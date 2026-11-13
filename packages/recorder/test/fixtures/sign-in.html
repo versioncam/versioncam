@@ -49,11 +49,23 @@
       #api-key {
         top: 160px;
       }
+      /* Capitals from the stylesheet, as many toolbars have: the guide
+         prints the words as written. */
       #sign-in {
         left: 140px;
         top: 220px;
         width: 120px;
         height: 40px;
+        text-transform: uppercase;
+      }
+      /* A document on the page, several lines long: content, not a name. */
+      #doc {
+        position: absolute;
+        left: 40px;
+        top: 300px;
+        width: 360px;
+        margin: 0;
+        font: 14px monospace;
       }
       /* An icon and nothing else: no text, no aria-label. The kind of control
          a written guide cannot name, and has to point at instead. */
@@ -74,6 +86,11 @@
     <label id="api-key-label" for="api-key">API key</label>
     <input id="api-key" type="text" />
     <button id="sign-in" type="button">Sign in</button>
+    <pre id="doc" data-testid="doc">
+{
+  "name": "parcel-desk",
+  "stars": 3221
+}</pre>
     <button id="more" data-testid="more" type="button">
       <svg width="16" height="16" viewBox="0 0 16 16">
         <circle cx="3" cy="8" r="2" />
