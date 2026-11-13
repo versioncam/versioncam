@@ -1194,14 +1194,19 @@ export class RecordingSession {
     // which for typeInto's own typing is the typeInto.
     const steps = this.timeline.steps ?? [];
     const index = String(steps.length - 1);
-    if (steps.length > 0 && (await typingIsSecret(this.page))) {
+    const reading = this.options.capture.controls !== false;
+    if (reading && steps.length > 0 && (await typingIsSecret(this.page))) {
       this.secretSteps.add(index);
     }
     // A bare `type()` has no locator, so the field it types into is the one
     // with focus: read it as `boxOf` reads a step's target, once, with the
     // same read that changes nothing. typeInto's own typing has its field
     // already.
-    if (steps.at(-1)?.call === "type" && !this.stepControls[index]?.role) {
+    if (
+      reading &&
+      steps.at(-1)?.call === "type" &&
+      !this.stepControls[index]?.role
+    ) {
       const control = await readControl(this.page.locator("*:focus").last());
       if (control) {
         this.stepControls[index] = { ...this.stepControls[index], ...control };
@@ -1379,9 +1384,15 @@ export class RecordingSession {
       // the page has arrived, before anything moves. The read writes nothing
       // and spends no page time (see `controls.ts`), which the recordings'
       // hashes before and after it was added are the proof of.
-      const control = await readControl(locator);
-      if (control) {
-        this.stepControls[index] = { ...this.stepControls[index], ...control };
+      // `capture.controls: false` skips it, and the page is asked nothing.
+      if (this.options.capture.controls !== false) {
+        const control = await readControl(locator);
+        if (control) {
+          this.stepControls[index] = {
+            ...this.stepControls[index],
+            ...control,
+          };
+        }
       }
     }
     return rect;

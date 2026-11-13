@@ -184,6 +184,12 @@ export async function runClip(
       `Clip "${id}": \`capture.transitions\` must be "play" or "zero", got ${JSON.stringify(transitions)}.`,
     );
   }
+  // The same for the name read, whose switch is a plain true or false.
+  if (capture.controls !== undefined && typeof capture.controls !== "boolean") {
+    throw new Error(
+      `Clip "${id}": \`capture.controls\` must be true or false, got ${JSON.stringify(capture.controls)}.`,
+    );
+  }
   await page.addInitScript(MUTATION_COUNTER_SCRIPT);
   await page.addInitScript(freezeCssScript(transitions));
   await page.addInitScript(INSTANT_SCROLL_SCRIPT);
@@ -306,7 +312,9 @@ export async function runClip(
     writeSettles(dir, session.settles);
     const { targets, controls } = session.evidence();
     writeTargets(dir, targets);
-    writeControls(dir, controls);
+    // With the read switched off there is nothing to write, and no file is
+    // what tells `guide` so.
+    if (capture.controls !== false) writeControls(dir, controls);
     replay?.write();
     return { timeline, dir, cost: session.cost, settles: session.settles };
   } catch (error) {
@@ -320,7 +328,7 @@ export async function runClip(
     try {
       writeSettles(dir, session.settles);
       writeTargets(dir, evidence.targets);
-      writeControls(dir, evidence.controls);
+      if (capture.controls !== false) writeControls(dir, evidence.controls);
     } catch {
       // Said by the error on its way up, which is the more useful of the two.
     }

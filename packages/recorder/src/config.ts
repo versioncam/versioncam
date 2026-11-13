@@ -110,6 +110,17 @@ export type CaptureConfig = {
    * animates in ways better left out of a video.
    */
   transitions?: Transitions;
+  /**
+   * Whether the recorder reads what each step's control is called, for
+   * `versioncam guide`, and writes it to `controls.json` beside the timeline.
+   *
+   * On by default. The read asks the page for a control's role, name and
+   * visible words once per step, after the page has arrived and before the
+   * pointer moves, and changes nothing a frame shows. `false` records as
+   * 0.8.1 did, with no read and no `controls.json`: for an app that never
+   * gets a guide, or to rule the read out when a recording won't reproduce.
+   */
+  controls?: boolean;
 };
 
 /** See `CaptureConfig.transitions`. */
@@ -127,6 +138,12 @@ function transitionsOf(value: unknown, field: string): Transitions {
   if (value === undefined) return "play";
   if (isTransitions(value)) return value;
   fail(field, `must be "play" or "zero", got ${JSON.stringify(value)}`);
+}
+
+function controlsOf(value: unknown, field: string): boolean {
+  if (value === undefined) return true;
+  if (typeof value === "boolean") return value;
+  fail(field, `must be true or false, got ${JSON.stringify(value)}`);
 }
 
 export type ReviewConfig = {
@@ -650,6 +667,7 @@ export function resolveConfig(
         config.capture?.transitions,
         "capture.transitions",
       ),
+      controls: controlsOf(config.capture?.controls, "capture.controls"),
     },
     review: {
       minSeconds: config.review?.minSeconds ?? 9,

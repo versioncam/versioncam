@@ -32,6 +32,7 @@ describe("resolveConfig", () => {
       gate: true,
       forceCaptureEvery: 30,
       transitions: "play",
+      controls: true,
     });
     expect(at("zero")).toBe("zero");
     expect(at("play")).toBe("play");
@@ -39,6 +40,22 @@ describe("resolveConfig", () => {
       '`capture.transitions` must be "play" or "zero", got "Zero"',
     );
     expect(() => at(false)).toThrow(/`capture.transitions`/);
+  });
+
+  it("reads control names unless told not to, and says so when the value is wrong", () => {
+    const at = (controls?: unknown) =>
+      resolveConfig(
+        { baseUrl: "http://x", capture: { controls } } as Parameters<
+          typeof resolveConfig
+        >[0],
+        ROOT,
+      ).capture.controls;
+    expect(at()).toBe(true);
+    expect(at(false)).toBe(false);
+    expect(at(true)).toBe(true);
+    expect(() => at("off")).toThrow(
+      '`capture.controls` must be true or false, got "off"',
+    );
   });
 
   it("puts everything it writes under one ignorable directory", () => {

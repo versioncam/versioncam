@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { clip, runClip } from "../src/driver/clip.js";
 import { launchBrowser } from "../src/driver/launch.js";
 import type { RecordingSession } from "../src/driver/session.js";
@@ -181,6 +182,66 @@ test("a recording keeps what each step's control is called, beside the timeline"
     expect(controls["8"]).toBeUndefined();
     expect(raw).not.toContain(secret);
     expect(raw).not.toContain(key);
+  } finally {
+    await browser.close();
+  }
+});
+
+/**
+ * `capture.controls: false` records as 0.8.1 did: the page is asked nothing
+ * about its controls and no `controls.json` is written. The frames are the
+ * same either way, which is the claim the read rests on and the reason the
+ * switch exists: when a recording will not reproduce, it rules the read out.
+ */
+test("with capture.controls off, nothing is read and the frames are the same", async () => {
+  test.setTimeout(90_000);
+  const browser = await launchBrowser();
+  try {
+    const signingIn = clip(
+      "controls-off",
+      {
+        title: "Controls off",
+        viewport: { width: 1000, height: 700 },
+        seed: 3,
+      },
+      async (s: RecordingSession) => {
+        await s.offCamera(installFixtureRoutes);
+        await s.open("/sign-in.html");
+        await s.typeInto(s.byLabel("Email"), "mira@example.com");
+        await s.press("Tab");
+        await s.type("hunter2");
+        await s.click(s.byRole("button", { name: "Sign in" }));
+        await s.hold(200);
+      },
+    );
+    // The frame each recording shows, by the bytes of its state, and the
+    // timeline without the commit and version it was made by.
+    const frames = (dir: string) => {
+      const timeline = JSON.parse(
+        readFileSync(join(dir, "timeline.json"), "utf8"),
+      ) as { states: string[]; frames: number[]; meta: unknown };
+      const states = timeline.states.map((name) =>
+        readFileSync(join(dir, "states", name)).toString("base64"),
+      );
+      const { meta: _meta, ...rest } = timeline;
+      return {
+        timeline: JSON.stringify(rest),
+        frames: timeline.frames.map((i) => states[i]),
+      };
+    };
+
+    const on = await runClip(browser, testConfig(), signingIn);
+    const off = await runClip(
+      browser,
+      testConfig({ capture: { controls: false } }),
+      signingIn,
+    );
+    expect(existsSync(join(on.dir, "controls.json"))).toBe(true);
+    expect(existsSync(join(off.dir, "controls.json"))).toBe(false);
+    const [a, b] = [frames(on.dir), frames(off.dir)];
+    expect(b.timeline).toBe(a.timeline);
+    expect(b.frames.length).toBe(a.frames.length);
+    expect(b.frames.every((frame, i) => frame === a.frames[i])).toBe(true);
   } finally {
     await browser.close();
   }
