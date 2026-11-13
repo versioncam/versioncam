@@ -1,0 +1,193 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { createReadStream, statSync } from "node:fs";
+import { createServer } from "node:http";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { extname, join, normalize } from "node:path";
+import { clip, runClip } from "../src/driver/clip.js";
+import { launchBrowser } from "../src/driver/launch.js";
+import type { RecordingSession } from "../src/driver/session.js";
+import { renderRecording } from "../src/render/render.js";
+import { writeGuide } from "../src/guide/write.js";
+import { installFixtureRoutes, testConfig } from "./support.js";
+
+/**
+ * A guide's page in a real browser, built from a real recording of a clip
+ * that does what a reader does: fills a field, presses a key, types where
+ * focus is, and clicks.
+ *
+ * Try it stops at every one of those, not only where the pointer goes down,
+ * and "Step n of N" never skips. A key's stop has no mark: it says the key,
+ * drawn as a key cap, and the key itself goes on, as Next does. And the page
+ * is as tall when it opens as once its pictures have loaded, so it does not
+ * grow under a reader who is already scrolling.
+ *
+ * Over HTTP, because a guide is hosted, and a film can only be sought from a
+ * server that answers ranges.
+ */
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".png": "image/png",
+};
+
+function serve(root: string): Promise<Server> {
+  const server = createServer((req, res) => {
+    const path = normalize(
+      new URL(req.url ?? "/", "http://x").pathname,
+    ).replace(/^(\.\.[/\\])+/, "");
+    const file = join(root, path === "/" ? "index.html" : path);
+    let size: number;
+    try {
+      size = statSync(file).size;
+    } catch {
+      res.writeHead(404).end();
+      return;
+    }
+    const type = TYPES[extname(file)] ?? "application/octet-stream";
+    const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range ?? "");
+    if (!range) {
+      res.writeHead(200, {
+        "Content-Type": type,
+        "Content-Length": size,
+        "Accept-Ranges": "bytes",
+      });
+      createReadStream(file).pipe(res);
+      return;
+    }
+    const start = range[1] ? Number(range[1]) : size - Number(range[2]);
+    const end = range[1] && range[2] ? Number(range[2]) : size - 1;
+    res.writeHead(206, {
+      "Content-Type": type,
+      "Content-Length": end - start + 1,
+      "Content-Range": `bytes ${start}-${end}/${size}`,
+      "Accept-Ranges": "bytes",
+    });
+    createReadStream(file, { start, end }).pipe(res);
+  });
+  return new Promise((done) =>
+    server.listen(0, "127.0.0.1", () => done(server)),
+  );
+}
+
+const signingIn = clip(
+  "sign-in-guide",
+  { title: "Sign in", viewport: { width: 1000, height: 700 }, seed: 3 },
+  async (s: RecordingSession) => {
+    await s.offCamera(installFixtureRoutes);
+    await s.open("/sign-in.html");
+    await s.typeInto(s.byLabel("Email"), "mira@example.com");
+    await s.press("Tab");
+    await s.type("not-a-real-password");
+    await s.click(s.byRole("button", { name: "Sign in" }));
+    await s.hold(600);
+  },
+);
+
+let server: Server;
+let origin: string;
+
+test.beforeAll(async () => {
+  test.setTimeout(180_000);
+  const config = testConfig();
+  const browser = await launchBrowser();
+  try {
+    await runClip(browser, config, signingIn);
+    await renderRecording(browser, config, signingIn.id);
+  } finally {
+    await browser.close();
+  }
+  const { out } = await writeGuide(config, signingIn.id);
+  server = await serve(out);
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+test.afterAll(() => {
+  server?.close();
+});
+
+const paused = (page: Page) =>
+  page.locator("#film").evaluate((v: HTMLVideoElement) => v.paused);
+
+test("Try it stops at every step, and a key's own key goes on", async ({
+  page,
+}) => {
+  await page.goto(`${origin}/`);
+  await expect(page.locator(".step .sentence")).toHaveText([
+    'Type "mira@example.com" into Email.',
+    "Press Tab.",
+    "Type your Password.",
+    "Click Sign in.",
+  ]);
+  await expect(page.locator(".step .sentence kbd")).toHaveText(["Tab"]);
+  await expect(page.locator("#segments span")).toHaveCount(4);
+
+  await page.getByRole("button", { name: "Try it", exact: true }).click();
+  const mark = page.getByRole("button", { name: "Press this" });
+  const next = page.getByRole("button", { name: "Next", exact: true });
+
+  // 1: a field to fill, pointed at by the mark.
+  await expect(page.locator("#progress")).toHaveText("Step 1 of 4");
+  await expect(mark).toBeVisible();
+  expect(await paused(page)).toBe(true);
+  await mark.click();
+
+  // 2: a key. No mark; the key as a cap, and the key itself goes on.
+  await expect(page.locator("#progress")).toHaveText("Step 2 of 4");
+  await expect(mark).toBeHidden();
+  await expect(page.locator("#say kbd")).toHaveText("Tab");
+  await expect(page.locator("#hint")).toContainText("Tab");
+  expect(await paused(page)).toBe(true);
+  await page.keyboard.press("Tab");
+
+  // 3: typing where focus already is: words and Next.
+  await expect(page.locator("#progress")).toHaveText("Step 3 of 4");
+  await expect(mark).toBeHidden();
+  await expect(page.locator("#say")).toHaveText("Type your Password.");
+  expect(await paused(page)).toBe(true);
+  await next.click();
+
+  // 4: the button, with the mark again.
+  await expect(page.locator("#progress")).toHaveText("Step 4 of 4");
+  await expect(mark).toBeVisible();
+  await mark.click();
+
+  await expect(page.locator("#progress")).toHaveText("Done");
+  await expect(next).toBeDisabled();
+  await expect(page.locator("#segments span.done")).toHaveCount(4);
+  await expect(page.getByRole("button", { name: "Try it again" })).toBeVisible({
+    timeout: 15_000,
+  });
+});
+
+for (const width of [375, 1440]) {
+  test(`the page is as tall before its pictures load as after, at ${width} pixels`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    // Hold every picture until the page has been measured without them.
+    const held: (() => Promise<void>)[] = [];
+    await page.route("**/*.png", (route) => {
+      held.push(() => route.continue());
+    });
+    await page.goto(`${origin}/`);
+    const height = () =>
+      page.evaluate(() => document.documentElement.scrollHeight);
+    const before = await height();
+    // Released before the route goes, since removing it lets them through.
+    for (const release of held) await release();
+    await page.unroute("**/*.png");
+    // Every picture in, the lazy ones too.
+    await page.evaluate(() => {
+      for (const img of document.images) img.loading = "eager";
+    });
+    await page.waitForFunction(() =>
+      [...document.images].every((img) => img.complete && img.naturalWidth > 0),
+    );
+    expect(await page.locator("img").count()).toBeGreaterThan(0);
+    expect(await height()).toBe(before);
+  });
+}

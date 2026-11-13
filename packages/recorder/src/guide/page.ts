@@ -1,5 +1,6 @@
 import { outline } from "./model.js";
 import type { Guide, GuideBeat, GuideStep } from "./model.js";
+import { keyName } from "./sentences.js";
 
 /**
  * The guide as one HTML page: the film, the steps beside it, and Try it, a
@@ -26,7 +27,29 @@ export type PageSources = {
   webm?: string;
   /** Where the page finds a picture the guide names (`steps/01.png`). */
   picture: (path: string) => string;
+  /**
+   * A picture's size in pixels, read from its file, so the page keeps its
+   * place before the picture loads and does not grow under a reader who is
+   * already scrolling.
+   */
+  size?: (path: string) => { width: number; height: number } | undefined;
 };
+
+/**
+ * Keys a viewer can press to go on in Try it, when the step presses that key
+ * and nothing with it: the ones a browser lets a page have. A letter would
+ * reach the page as typing, and a shortcut with Ctrl or Cmd belongs to the
+ * browser.
+ */
+const KEYS_TO_GO_ON: ReadonlySet<string> = new Set([
+  "Escape",
+  "Enter",
+  "Tab",
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+]);
 
 /** Text for HTML, with nothing that could open a tag or an attribute. */
 function escapeHtml(text: string): string {
@@ -40,8 +63,13 @@ function escapeHtml(text: string): string {
 /**
  * A sentence's Markdown, as HTML: `**name**` in bold, with the backslash
  * escapes `bold()` writes undone. Nothing else in a sentence is Markdown.
+ * A key press's sentence bolds the key, which the page draws as a key cap
+ * instead (`tag` "kbd"): it is something to press, not words to find.
  */
-export function sentenceHtml(markdown: string): string {
+export function sentenceHtml(
+  markdown: string,
+  tag: "strong" | "kbd" = "strong",
+): string {
   let html = "";
   let strong = false;
   for (let i = 0; i < markdown.length; i += 1) {
@@ -50,14 +78,14 @@ export function sentenceHtml(markdown: string): string {
       html += escapeHtml(markdown[i + 1]);
       i += 1;
     } else if (c === "*" && markdown[i + 1] === "*") {
-      html += strong ? "</strong>" : "<strong>";
+      html += strong ? `</${tag}>` : `<${tag}>`;
       strong = !strong;
       i += 1;
     } else {
       html += escapeHtml(c);
     }
   }
-  return strong ? `${html}</strong>` : html;
+  return strong ? `${html}</${tag}>` : html;
 }
 
 /** JSON inside a script element, with nothing that could close it. */
@@ -65,24 +93,34 @@ function scriptJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, "\\u003c");
 }
 
+/**
+ * The `width` and `height` of a picture, so the browser holds its place at
+ * the right shape before it loads (the stylesheet scales it with `height:
+ * auto`). Nothing when the size is not known.
+ */
+function sizeAttributes(sources: PageSources, path: string): string {
+  const size = sources.size?.(path);
+  return size ? ` width="${size.width}" height="${size.height}"` : "";
+}
+
 export function guidePage(guide: Guide, sources: PageSources): string {
   const stepItem = (step: GuideStep) => `
       <li class="step" data-n="${step.n}">
         <button class="step-head" type="button">
           <span class="num" aria-hidden="true">${String(step.n).padStart(2, "0")}</span>
-          <span class="sentence">${sentenceHtml(step.sentence)}</span>
+          <span class="sentence">${sentenceHtml(step.sentence, step.call === "press" ? "kbd" : "strong")}</span>
         </button>
         ${step.note ? `<p class="note">${escapeHtml(step.note)}</p>` : ""}
         ${
           step.crop
-            ? `<img class="crop" src="${escapeHtml(sources.picture(step.crop))}" alt="Step ${step.n}: ${escapeHtml(step.control?.label ?? step.control?.name ?? "the control")}" loading="lazy">`
+            ? `<img class="crop" src="${escapeHtml(sources.picture(step.crop))}"${sizeAttributes(sources, step.crop)} alt="Step ${step.n}: ${escapeHtml(step.control?.label ?? step.control?.name ?? "the control")}" loading="lazy">`
             : ""
         }
       </li>`;
   const beatItem = (beat: GuideBeat) => `
       <li class="beat">
         <figure>
-          <img src="${escapeHtml(sources.picture(beat.image))}" alt="${escapeHtml(beat.caption)}" loading="lazy">
+          <img src="${escapeHtml(sources.picture(beat.image))}"${sizeAttributes(sources, beat.image)} alt="${escapeHtml(beat.caption)}" loading="lazy">
           <figcaption>${escapeHtml(beat.caption)}</figcaption>
         </figure>
       </li>`;
@@ -98,12 +136,15 @@ export function guidePage(guide: Guide, sources: PageSources): string {
   const start = guide.start
     ? `<p class="start">Open the app at <code>${escapeHtml(guide.start.path)}</code>.</p>`
     : "";
-  const pressing = guide.steps.filter((s) => s.press !== undefined).length;
   const count = `${guide.steps.length} ${guide.steps.length === 1 ? "step" : "steps"}`;
-  const segments = guide.steps
-    .filter((s) => s.press !== undefined)
-    .map(() => "<span></span>")
-    .join("");
+  // Every step is a stop in Try it, so a segment for each.
+  const segments = guide.steps.map(() => "<span></span>").join("");
+  // The steps whose own key goes on, with the key as its cap shows it.
+  const keys = Object.fromEntries(
+    guide.steps
+      .filter((s) => s.call === "press" && KEYS_TO_GO_ON.has(s.key ?? ""))
+      .map((s) => [s.n, { key: s.key, cap: keyName(s.key as string) }]),
+  );
 
   return `<!doctype html>
 <html lang="en">
@@ -239,15 +280,33 @@ h1 {
 .segments span.done { background: var(--fg); }
 .segments span.here { background: var(--dim); }
 
+/* What to do now, and Next beside it: always in the same place, so a
+   viewer who cannot use the mark always has a way on. */
 .prompt {
-  display: none; margin-top: 12px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line);
+  display: none; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 16px; align-items: center;
+  margin-top: 12px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line);
 }
-.prompt .say { margin: 6px 0 0; font-size: 18px; line-height: 1.4; transition: opacity 0.25s; }
+.told { min-width: 0; }
+.prompt .say { margin: 6px 0 0; font-size: 18px; line-height: 1.4; transition: opacity 0.25s; overflow-wrap: anywhere; }
 .prompt .say.fading { opacity: 0; }
 .prompt.played .say { opacity: 0.5; }
+.prompt .say-note { margin: 4px 0 0; font-size: 14px; color: var(--soft); }
 .prompt .hint { margin: 6px 0 0; font-size: 13px; color: var(--dim); }
+.next {
+  min-height: 40px; min-width: 76px; padding: 10px 16px; cursor: pointer;
+  font: 11px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase;
+  background: var(--fg); color: var(--bg); border: 1px solid var(--fg);
+}
+.next:hover:not(:disabled) { background: var(--soft); border-color: var(--soft); }
+.next:disabled { background: transparent; color: var(--dim); border-color: var(--line); cursor: default; }
 .trying .segments { display: flex; }
-.trying .prompt { display: block; }
+.trying .prompt { display: grid; }
+
+/* A key, drawn as the cap a reader looks for on the keyboard. */
+kbd {
+  font: 0.82em/1 var(--mono); padding: 2px 6px 3px; white-space: nowrap;
+  border: 1px solid var(--line); border-bottom-width: 2px; background: var(--bg);
+}
 
 .readout { margin: 14px 0 0; font: 11px/1.5 var(--mono); letter-spacing: 0.04em; color: var(--dim); }
 .readout b { font-weight: 400; color: var(--number); }
@@ -305,6 +364,8 @@ ol > li { border-bottom: 1px solid var(--line); padding: 16px 0 18px; }
   .crop { margin-left: 0; width: 100%; }
   .note { margin-left: 0; }
   .prompt .say { font-size: 16px; }
+  .prompt { grid-template-columns: minmax(0, 1fr); }
+  .next { justify-self: start; }
 }
 @media (prefers-reduced-motion: reduce) {
   .mark, .mark i { animation: none; }
@@ -321,7 +382,7 @@ ol > li { border-bottom: 1px solid var(--line); padding: 16px 0 18px; }
     <section class="stage-col" aria-label="Film">
       <div class="modes" role="group" aria-label="Mode">
         <button type="button" id="watch" aria-pressed="true">Watch</button>
-        <button type="button" id="try" aria-pressed="false"${pressing === 0 ? " disabled" : ""}>Try it</button>
+        <button type="button" id="try" aria-pressed="false"${guide.steps.length === 0 ? " disabled" : ""}>Try it</button>
       </div>
       <div class="viewfinder">
         <div class="stage" id="stage">
@@ -338,10 +399,14 @@ ol > li { border-bottom: 1px solid var(--line); padding: 16px 0 18px; }
         </div>
       </div>
       <div class="segments" id="segments" aria-hidden="true">${segments}</div>
-      <div class="prompt" id="prompt" aria-live="polite">
-        <p class="label" id="progress"></p>
-        <p class="say" id="say"></p>
-        <p class="hint" id="hint">Click the marked control, or press the right arrow key.</p>
+      <div class="prompt" id="prompt">
+        <div class="told" aria-live="polite">
+          <p class="label" id="progress"></p>
+          <p class="say" id="say"></p>
+          <p class="say-note" id="say-note" hidden></p>
+          <p class="hint" id="hint" hidden></p>
+        </div>
+        <button type="button" class="next" id="next" aria-keyshortcuts="ArrowRight">Next</button>
       </div>
       <p class="readout">Recorded from commit <b>${escapeHtml(guide.appCommit.slice(0, 7))}</b> by versioncam <b>${escapeHtml(guide.recorder)}</b>, ${Math.round(guide.duration)} seconds.</p>
     </section>
@@ -355,9 +420,11 @@ ol > li { border-bottom: 1px solid var(--line); padding: 16px 0 18px; }
  </div>
 </main>
 <script type="application/json" id="guide">${scriptJson(guide)}</script>
+<script type="application/json" id="keys">${scriptJson(keys)}</script>
 <script>
 (() => {
   const guide = JSON.parse(document.getElementById("guide").textContent);
+  const keys = JSON.parse(document.getElementById("keys").textContent);
   const $ = (id) => document.getElementById(id);
   const film = $("film");
   const layout = $("layout");
@@ -365,23 +432,30 @@ ol > li { border-bottom: 1px solid var(--line); padding: 16px 0 18px; }
   const catcher = $("catch");
   const end = $("end");
   const say = $("say");
+  const sayNote = $("say-note");
   const progress = $("progress");
   const prompt = $("prompt");
   const stageCol = document.querySelector(".stage-col");
   const hint = $("hint");
+  const nextButton = $("next");
   const watchButton = $("watch");
   const tryButton = $("try");
   const items = [...document.querySelectorAll(".step")];
   const segments = [...$("segments").children];
   const sentences = new Map(items.map((li) => [Number(li.dataset.n), li.querySelector(".sentence").innerHTML]));
   const still = matchMedia("(prefers-reduced-motion: reduce)");
+  // A phone or a tablet: no keyboard to mention, and the mark is tapped.
+  const touch = matchMedia("(pointer: coarse)");
 
-  // The film's own frame rate, for stopping on the frame before a press.
+  // The film's own frame rate, for stopping on the frame before a step acts.
   const FPS = guide.fps;
-  const stops = guide.steps.filter((s) => s.press !== undefined);
+  // Every step is a stop: the ones that press the pointer show the mark,
+  // the others (a key, typing, work the film cannot show) say what to do.
+  const stops = guide.steps;
   let mode = "watch";
   let next = 0; // the index in stops of the stop the film is playing towards
   let waiting = null; // the stop the film is paused at
+  let resumeWhenSeen = false;
 
   function current(t) {
     let n = 0;
@@ -392,8 +466,10 @@ ol > li { border-bottom: 1px solid var(--line); padding: 16px 0 18px; }
     for (const li of items) li.classList.toggle("current", Number(li.dataset.n) === n);
   }
   function stopAt(step) {
-    // A frame before the press: the cursor has arrived and nothing is pressed.
-    return Math.max(0, Math.floor(step.press * FPS) / FPS - 1 / FPS);
+    // A frame before the step acts: before the pointer goes down, for a step
+    // that presses it; before the step begins, for any other.
+    const at = step.press !== undefined ? step.press : step.t;
+    return Math.max(0, Math.floor(at * FPS + 1e-6) / FPS - 1 / FPS);
   }
   function showSegments() {
     segments.forEach((span, i) => {
@@ -402,15 +478,34 @@ ol > li { border-bottom: 1px solid var(--line); padding: 16px 0 18px; }
     });
   }
   // A new instruction fades in rather than jumping, unless motion is unwelcome.
-  function tell(html) {
-    if (still.matches) { say.innerHTML = html; return; }
+  function tell(html, note) {
+    const show = () => {
+      say.innerHTML = html;
+      sayNote.textContent = note || "";
+      sayNote.hidden = !note;
+    };
+    if (still.matches) { show(); return; }
     say.classList.add("fading");
-    setTimeout(() => { say.innerHTML = html; say.classList.remove("fading"); }, 180);
+    setTimeout(() => { show(); say.classList.remove("fading"); }, 180);
+  }
+  function escapeText(text) {
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  // How to go on from this stop, with only the ways this viewer has.
+  function hintFor(step) {
+    const own = keys[step.n];
+    if (touch.matches) return step.hotspot ? "Tap the mark, or Next." : "Tap Next.";
+    if (step.hotspot) return "Click the marked control or Next, or press the right arrow key.";
+    if (own) return "Press <kbd>" + escapeText(own.cap) + "</kbd> or the right arrow key, or click Next.";
+    return "Click Next, or press the right arrow key.";
   }
 
+  // Checked on every animation frame, a frame and a half ahead: the film is
+  // paused before it reaches the stop and set on it, so the frame after the
+  // stop, the one where the step has already acted, never shows.
   function tick() {
     const t = film.currentTime;
-    if (mode === "try" && !waiting && next < stops.length && t >= stopAt(stops[next])) {
+    if (mode === "try" && !waiting && next < stops.length && t >= stopAt(stops[next]) - 1.5 / FPS) {
       wait(stops[next]);
     }
     markStep(waiting ? waiting.n : current(t));
@@ -439,11 +534,16 @@ ol > li { border-bottom: 1px solid var(--line); padding: 16px 0 18px; }
     waiting = step;
     prompt.classList.remove("played");
     reveal(step.n);
-    tell(sentences.get(step.n));
+    tell(sentences.get(step.n), step.note);
     progress.textContent = "Step " + step.n + " of " + guide.steps.length;
+    hint.innerHTML = hintFor(step);
     hint.hidden = false;
+    nextButton.disabled = false;
     catcher.style.display = "block";
     showSegments();
+    // Focus follows the viewer who is using the guide from the keyboard, so
+    // Enter or Space presses the mark, or Next where there is no mark.
+    const using = document.activeElement && document.activeElement !== document.body;
     if (step.hotspot) {
       // A few pixels of room around the control, so the corners do not
       // cover its edge, whatever size the film is shown at.
@@ -453,11 +553,10 @@ ol > li { border-bottom: 1px solid var(--line); padding: 16px 0 18px; }
       mark.style.width = at(step.hotspot.w, 8);
       mark.style.height = at(step.hotspot.h, 8);
       mark.style.display = "block";
-      // The mark takes focus when the viewer is already using the guide,
-      // so Enter or Space presses it.
-      if (document.activeElement && document.activeElement !== document.body) {
-        mark.focus({ preventScroll: true });
-      }
+      if (using) mark.focus({ preventScroll: true });
+    } else {
+      mark.style.display = "none";
+      if (using) nextButton.focus({ preventScroll: true });
     }
   }
 
@@ -474,14 +573,24 @@ ol > li { border-bottom: 1px solid var(--line); padding: 16px 0 18px; }
       tell("That was the last step.");
       progress.textContent = "Done";
       hint.hidden = true;
+      nextButton.disabled = true;
     }
     film.play();
+  }
+
+  // Next is always there. At a stop it goes on; while the film plays
+  // towards one, it goes straight to it.
+  function onNext() {
+    if (mode !== "try") return;
+    if (waiting) goOn();
+    else if (next < stops.length) wait(stops[next]);
   }
 
   function setMode(to) {
     mode = to;
     waiting = null;
     next = 0;
+    resumeWhenSeen = false;
     mark.style.display = "none";
     catcher.style.display = "none";
     end.style.display = "none";
@@ -491,19 +600,42 @@ ol > li { border-bottom: 1px solid var(--line); padding: 16px 0 18px; }
     film.controls = to === "watch";
     film.currentTime = 0;
     say.innerHTML = "";
+    sayNote.hidden = true;
     prompt.classList.remove("played");
     progress.textContent = to === "try" ? "Starting" : "";
     hint.hidden = true;
+    nextButton.disabled = false;
     showSegments();
     if (to === "try") film.play();
   }
 
   watchButton.addEventListener("click", () => setMode("watch"));
   tryButton.addEventListener("click", () => setMode("try"));
+  nextButton.addEventListener("click", onNext);
   mark.addEventListener("click", (event) => { event.stopPropagation(); goOn(); });
   catcher.addEventListener("click", goOn);
   document.addEventListener("keydown", (event) => {
-    if (event.key === "ArrowRight" && mode === "try" && waiting) { event.preventDefault(); goOn(); }
+    if (mode !== "try" || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === "ArrowRight") { event.preventDefault(); onNext(); return; }
+    // The step's own key goes on: Esc for "Press Esc." Enter on a button
+    // presses the button instead, which goes on by itself.
+    const own = waiting && keys[waiting.n];
+    if (!own || event.key !== own.key || event.shiftKey) return;
+    if (event.key === "Enter" && event.target instanceof HTMLButtonElement) return;
+    event.preventDefault();
+    goOn();
+  });
+  // A browser slows a hidden page's animation frames, and the film would run
+  // past its stop before the page could stop it. So Try it pauses with the
+  // page and goes on when the page is seen again.
+  document.addEventListener("visibilitychange", () => {
+    if (mode !== "try") return;
+    if (document.hidden) {
+      if (!film.paused) { resumeWhenSeen = true; film.pause(); }
+    } else if (resumeWhenSeen) {
+      resumeWhenSeen = false;
+      if (!waiting) film.play();
+    }
   });
   film.addEventListener("ended", () => {
     if (mode !== "try") return;
