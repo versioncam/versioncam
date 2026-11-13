@@ -66,23 +66,29 @@ export const CONTROLS_FILE = "controls.json";
  * - `role` and `name` are the control's accessible role and name as the page
  *   had them when the step measured its target, read once, the way a screen
  *   reader would get them. No `name` when the page gave it none.
+ * - `label` is the words a reader sees on the control at that moment: a
+ *   button's text, a field's visible label or its placeholder. A guide
+ *   prints this one; the accessible name is the fallback for a control that
+ *   shows no words, an icon button say. Both are kept, so a later guide can
+ *   tell which of them changed.
  * - `text` is what `typeInto` and `type` typed, `key` what `press` pressed,
  *   `path` what `open` opened, `files` the names a `fileWindow` listed.
- * - `password` marks typing that went into a password field, whose `text` is
- *   never written: a clip types a password from the environment, and this
- *   file sits beside recordings that get published and guides that get
- *   committed.
+ * - `secret` marks typing that went into a password field, or a field for a
+ *   code, a key or a token, whose `text` is never written: a clip types a
+ *   secret from the environment, and this file sits beside recordings that
+ *   get published and guides that get committed.
  *
  * Only a step with something to say has an entry.
  */
 export type StepControl = {
   role?: string;
   name?: string;
+  label?: string;
   text?: string;
   key?: string;
   path?: string;
   files?: string[];
-  password?: true;
+  secret?: true;
 };
 
 export type Controls = Record<string, StepControl>;

@@ -69,6 +69,36 @@ describe("compareGuides", () => {
     );
   });
 
+  it("tells a change a screen reader hears from one on the screen", () => {
+    const labelled = guide([
+      before.steps[0],
+      before.steps[1],
+      {
+        ...before.steps[2],
+        control: {
+          role: "button",
+          name: "Create shipment",
+          label: "Create shipment",
+        },
+      },
+    ]);
+    const after = guide([
+      before.steps[0],
+      before.steps[1],
+      {
+        ...before.steps[2],
+        control: {
+          role: "button",
+          name: "Create a shipment",
+          label: "Create shipment",
+        },
+      },
+    ]);
+    expect(compareGuides(labelled, after).text).toContain(
+      '  Step 3: **Create shipment** looks the same, but a screen reader now hears "Create a shipment" where it heard "Create shipment".',
+    );
+  });
+
   it("says when nothing changed", () => {
     expect(compareGuides(before, before).text).toBe(
       "Create a shipment: no step changed.\n",

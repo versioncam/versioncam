@@ -100,18 +100,179 @@ function slashName(text: string): string | undefined {
 }
 
 /**
- * The control's role and name, or null when it has none or the read did not
- * finish. Never throws: a guide without a name says "the control in the
- * picture", and a clip must never fail because a sidecar could not be written.
+ * The words a reader sees on a control, read in the page: a button's or a
+ * tab's own text, a field's visible `<label>` (or the element its
+ * `aria-labelledby` points at), or a field's placeholder while it is empty.
+ * Null when the control shows no words, as an icon button does.
+ *
+ * Text a reader cannot see does not count: a span cut to one pixel for
+ * screen readers is the accessible name's business, not the screen's. Text
+ * longer than a label (an editor's whole document, a card's paragraph) is
+ * content, not a name. Only the first line counts, so a tab with a badge is
+ * its word and not its count.
+ *
+ * Runs in the page and only reads: text, boxes and computed styles, all of
+ * which `boxOf` had the browser lay out a moment before.
+ */
+const VISIBLE_LABEL = (el: Element): string | null => {
+  const LONGEST = 80;
+  const seen = (node: Element | null): boolean => {
+    if (!node) return false;
+    const box = node.getBoundingClientRect();
+    if (box.width <= 1 || box.height <= 1) return false;
+    return node.checkVisibility({
+      checkOpacity: true,
+      checkVisibilityCSS: true,
+    });
+  };
+  // The first line of what an element shows, if any of it can be seen.
+  const shows = (node: Element | null): string | null => {
+    if (!node || !seen(node)) return null;
+    let visible = false;
+    const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    for (let text = walk.nextNode(); text; text = walk.nextNode()) {
+      const parent = text.parentElement;
+      if (!parent || !(text.nodeValue ?? "").trim()) continue;
+      // A field's own value and a select's options are not its label.
+      if (parent.closest("input, textarea, select, option")) continue;
+      if (seen(parent)) {
+        visible = true;
+        break;
+      }
+    }
+    if (!visible) return null;
+    const first = ((node as HTMLElement).innerText ?? "")
+      .split("\n")
+      .map((line) => line.replace(/\s+/g, " ").trim())
+      .find(Boolean);
+    return first && first.length <= LONGEST ? first : null;
+  };
+  // The text of a `<label>` without the control inside it.
+  const labelText = (label: HTMLLabelElement): string | null => {
+    if (!seen(label)) return null;
+    let words = "";
+    const walk = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+    for (let text = walk.nextNode(); text; text = walk.nextNode()) {
+      const parent = text.parentElement;
+      if (!parent || parent.closest("input, textarea, select, option"))
+        continue;
+      if (seen(parent)) words += ` ${text.nodeValue ?? ""}`;
+    }
+    words = words.replace(/\s+/g, " ").trim();
+    return words && words.length <= LONGEST ? words : null;
+  };
+
+  const tag = el.tagName;
+  const role = el.getAttribute("role") ?? "";
+  const type = (el as HTMLInputElement).type ?? "";
+  const field =
+    (tag === "INPUT" &&
+      !["button", "submit", "reset", "image", "checkbox", "radio"].includes(
+        type,
+      )) ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    (el as HTMLElement).isContentEditable ||
+    [
+      "textbox",
+      "combobox",
+      "searchbox",
+      "spinbutton",
+      "listbox",
+      "slider",
+    ].includes(role);
+  const toggle =
+    (tag === "INPUT" && (type === "checkbox" || type === "radio")) ||
+    ["checkbox", "radio", "switch"].includes(role);
+  if (!field && !toggle) return shows(el);
+
+  for (const label of Array.from((el as HTMLInputElement).labels ?? [])) {
+    const words = labelText(label);
+    if (words) return words;
+  }
+  const ids = (el.getAttribute("aria-labelledby") ?? "")
+    .split(/\s+/)
+    .filter(Boolean);
+  const named = ids
+    .map((id) => shows(document.getElementById(id)))
+    .filter(Boolean)
+    .join(" ");
+  if (named) return named;
+  if (toggle) return shows(el);
+  // A placeholder is on screen only while the field is empty.
+  const placeholder = (el.getAttribute("placeholder") ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const empty =
+    !(el as HTMLInputElement).value && !(el.textContent ?? "").trim();
+  return placeholder && empty && placeholder.length <= LONGEST
+    ? placeholder
+    : null;
+};
+
+/**
+ * Roles whose element holds other things rather than being one control. A
+ * list item is not among them: a row's first line is the row's own words.
+ */
+const CONTAINERS: ReadonlySet<string> = new Set([
+  "list",
+  "table",
+  "grid",
+  "tree",
+  "treegrid",
+  "group",
+  "region",
+  "main",
+  "navigation",
+  "form",
+  "article",
+  "dialog",
+  "alertdialog",
+  "document",
+  "application",
+  "status",
+  "log",
+  "feed",
+  "figure",
+  "toolbar",
+  "tablist",
+  "menu",
+  "menubar",
+]);
+
+/**
+ * The control's role, its accessible name, and the words a reader sees on
+ * it, or null when none of them could be read. Never throws: a guide
+ * without a name says "the control in the picture", and a clip must never
+ * fail because a sidecar could not be written.
+ *
+ * Both names are kept. A guide prints what the screen says, which is what a
+ * reader looks for; the accessible name is the fallback for a control that
+ * shows no words, and is what a clip that finds controls by role sees, so
+ * a guide's diff can say which of the two changed.
  */
 export async function readControl(
   locator: Locator,
-): Promise<{ role: string; name?: string } | null> {
+): Promise<{ role?: string; name?: string; label?: string } | null> {
+  let control: { role?: string; name?: string; label?: string } | null = null;
   try {
-    return controlOf(await locator.ariaSnapshot({ timeout: READ_MS }));
+    control = controlOf(await locator.ariaSnapshot({ timeout: READ_MS }));
   } catch {
-    return null;
+    // Read what can be read: the words may still be there.
   }
+  // A container's first line is one of its children's words, not its name:
+  // a list would be called by its first row. Its accessible name, if it has
+  // one, is all a guide can say.
+  if (control?.role && CONTAINERS.has(control.role)) return control;
+  try {
+    const label = await locator.evaluate(VISIBLE_LABEL, undefined, {
+      timeout: READ_MS,
+    });
+    if (label) control = { ...control, label };
+  } catch {
+    // Without the words, the accessible name stands in.
+  }
+  return control;
 }
 
 /**
@@ -146,15 +307,24 @@ export function argumentsSaid(
 }
 
 /**
- * Whether the keystrokes about to be typed go into a password field.
+ * Whether the keystrokes about to be typed are a secret: a password, a
+ * one-time code, a key or a token.
  *
  * Asked of where focus really is when typing starts, not of the locator the
  * script named: that is where the characters land, it covers a bare `type()`
  * that has no locator, and it follows focus into shadow roots and frames of
  * the same origin. Focus inside a frame this page cannot see into (a payment
- * provider's card field, typically) counts as a password: what is typed
- * there is not ours to write down. Read-only, in the page's own world, and it
- * waits for nothing.
+ * provider's card field, typically) counts as a secret: what is typed there
+ * is not ours to write down.
+ *
+ * A field is a secret when it is a password field, when its `autocomplete`
+ * says it holds a password or a one-time code, or when its name, id or label
+ * has one of the words a secret's field is called by. "Key", "code" and
+ * "pin" count as whole words only, so "Shipping" and "Keyboard" are not
+ * secrets, while "Zip code" is. That errs on the side of leaving text out,
+ * which costs a guide one quoted word; the other way would cost a secret.
+ *
+ * Read-only, in the page's own world, and it waits for nothing.
  */
 export async function typingIsSecret(page: Page): Promise<boolean> {
   try {
@@ -174,8 +344,43 @@ export async function typingIsSecret(page: Page): Promise<boolean> {
         }
         break;
       }
-      return (
-        el?.tagName === "INPUT" && (el as HTMLInputElement).type === "password"
+      if (!el) return false;
+      if (
+        el.tagName === "INPUT" &&
+        (el as HTMLInputElement).type === "password"
+      ) {
+        return true;
+      }
+      const autocomplete = (
+        el.getAttribute("autocomplete") ?? ""
+      ).toLowerCase();
+      if (
+        /\b(current-password|new-password|one-time-code)\b/.test(autocomplete)
+      ) {
+        return true;
+      }
+      const labels = Array.from((el as HTMLInputElement).labels ?? []).map(
+        (label) => label.textContent ?? "",
+      );
+      const labelledBy = (el.getAttribute("aria-labelledby") ?? "")
+        .split(/\s+/)
+        .map((id) => (id && document.getElementById(id)?.textContent) || "");
+      const words = [
+        el.getAttribute("name"),
+        el.id,
+        el.getAttribute("aria-label"),
+        ...labels,
+        ...labelledBy,
+      ]
+        .join(" ")
+        .replace(/([a-z])([A-Z])/g, "$1 $2")
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter(Boolean);
+      return words.some(
+        (word) =>
+          /password|passwd|passcode|secret|token|apikey/.test(word) ||
+          ["key", "code", "pin", "otp"].includes(word),
       );
     });
   } catch {

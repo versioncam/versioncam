@@ -140,6 +140,7 @@ describe("buildGuide", () => {
     expect(guide.beats).toEqual([
       {
         label: "shipment created",
+        caption: "Shipment created",
         t: 299 / 60,
         frame: 305,
         image: "beats/01.png",
@@ -160,13 +161,57 @@ describe("buildGuide", () => {
   it("keeps no text for a password", () => {
     const guide = buildGuide(shipment(), targets, {
       ...controls,
-      "5": { role: "textbox", name: "Password", password: true },
+      "5": { role: "textbox", name: "Password", secret: true },
     });
-    expect(guide.steps[1].sentence).toBe(
-      "Type your password into **Password**.",
-    );
+    expect(guide.steps[1].sentence).toBe("Type your **Password**.");
     expect(guide.steps[1].text).toBeUndefined();
     expect(JSON.stringify(guide)).not.toContain("Reykjavík");
+  });
+});
+
+describe("buildGuide, keys and names", () => {
+  it("makes the same key pressed again one step, with a count", () => {
+    const timeline = shipment();
+    timeline.steps = [
+      { frame: 0, call: "open" },
+      { frame: 10, call: "press" },
+      { frame: 12, call: "hold" },
+      { frame: 20, call: "press" },
+      { frame: 30, call: "press" },
+      { frame: 40, call: "press" },
+    ];
+    const guide = buildGuide(
+      timeline,
+      {},
+      {
+        "0": { path: "/" },
+        "1": { key: "ControlOrMeta+a" },
+        "3": { key: "Tab" },
+        "4": { key: "Tab" },
+        "5": { key: "Tab" },
+      },
+    );
+    expect(guide.steps.map((s) => [s.n, s.sentence])).toEqual([
+      [1, "Select everything (Ctrl+A, or Cmd+A on a Mac)."],
+      [2, "Press **Tab** three times."],
+    ]);
+  });
+
+  it("prints the words on the control and keeps both names", () => {
+    const guide = buildGuide(shipment(), targets, {
+      ...controls,
+      "7": {
+        role: "button",
+        name: "Create a new shipment",
+        label: "Create shipment",
+      },
+    });
+    expect(guide.steps[2].sentence).toBe("Click **Create shipment**.");
+    expect(guide.steps[2].control).toEqual({
+      role: "button",
+      name: "Create a new shipment",
+      label: "Create shipment",
+    });
   });
 });
 

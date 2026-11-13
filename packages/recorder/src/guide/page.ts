@@ -81,8 +81,10 @@ export function guidePage(guide: Guide, sources: PageSources): string {
       </li>`;
   const beatItem = (beat: GuideBeat) => `
       <li class="beat">
-        <p class="beat-label">Then: ${escapeHtml(beat.label)}.</p>
-        <img src="${escapeHtml(sources.picture(beat.image))}" alt="${escapeHtml(beat.label)}" loading="lazy">
+        <figure>
+          <img src="${escapeHtml(sources.picture(beat.image))}" alt="${escapeHtml(beat.caption)}" loading="lazy">
+          <figcaption>${escapeHtml(beat.caption)}</figcaption>
+        </figure>
       </li>`;
   const items = outline(guide)
     .map((item) =>
@@ -201,7 +203,8 @@ ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .note { margin: 4px 0 0 34px; color: var(--muted); font-size: 14px; }
 .crop { display: block; width: 100%; height: auto; margin-top: 10px; border-radius: 6px; border: 1px solid var(--line); }
 .beat { padding: 2px 0; }
-.beat-label { font-weight: 600; margin: 0 0 8px; }
+.beat figure { margin: 0; }
+.beat figcaption { margin-top: 6px; font-size: 14px; color: var(--muted); }
 .beat img { display: block; width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--line); }
 </style>
 </head>

@@ -65,13 +65,24 @@ export function compareGuides(before: Guide, after: Guide): GuideChanges {
 /** What a reader would notice between two versions of one step. */
 function differences(old: GuideStep, now: GuideStep): string[] {
   const out: string[] = [];
-  const oldName = old.control?.name;
-  const newName = now.control?.name;
+  // The words on the screen first, as the sentence prints them; then the
+  // name a screen reader hears, which can change under the same words.
+  const oldName = shown(old);
+  const newName = shown(now);
   if (oldName !== newName) {
     if (oldName && newName)
       out.push(`${bold(oldName)} is now ${bold(newName)}.`);
     else if (newName) out.push(`the control has a name now: ${bold(newName)}.`);
     else if (oldName) out.push(`${bold(oldName)} has no name now.`);
+  } else if (
+    newName &&
+    old.control?.name &&
+    now.control?.name &&
+    old.control.name !== now.control.name
+  ) {
+    out.push(
+      `${bold(newName)} looks the same, but a screen reader now hears "${now.control.name}" where it heard "${old.control.name}".`,
+    );
   }
   const oldText = textOf(old);
   const newText = textOf(now);
@@ -95,7 +106,12 @@ function differences(old: GuideStep, now: GuideStep): string[] {
   return out;
 }
 
-/** The text a typing step typed; nothing for any other step, or a password. */
+/** The words a guide prints for a step's control. */
+function shown(step: GuideStep): string | undefined {
+  return step.control?.label ?? step.control?.name;
+}
+
+/** The text a typing step typed; nothing for any other step, or a secret. */
 function textOf(step: GuideStep): string | undefined {
   return step.text;
 }

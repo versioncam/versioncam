@@ -48,7 +48,15 @@ export type GuideStep = {
   t: number;
   /** The second its pointer goes down, for a step that presses one. */
   press?: number;
-  control?: { role: string; name?: string };
+  /**
+   * The control: its role, the name a screen reader hears, and the words on
+   * it as the screen shows them. The sentence prints the words when there
+   * are some.
+   */
+  control?: { role?: string; name?: string; label?: string };
+  /** The key a `press` step pressed, and how many times in a row. */
+  key?: string;
+  times?: number;
   /** What a typing step typed. Never a password's. */
   text?: string;
   /**
@@ -73,7 +81,10 @@ export type GuideStep = {
 };
 
 export type GuideBeat = {
+  /** The settle's label, as the clip's author wrote it. */
   label: string;
+  /** The label as a reader sees it under the picture: in sentence case. */
+  caption: string;
   /** Seconds into the film. */
   t: number;
   /** The frame the beat's picture is taken from. */
@@ -130,6 +141,20 @@ export function buildGuide(
     if (!GUIDE_CALLS.has(step.call) || index === firstOpen) return;
     const said = controls[String(index)] ?? {};
     const t = step.frame / fps;
+
+    // The same key pressed again straight after is one step, said with a
+    // count: "Press **Tab** three times."
+    const previous = steps.at(-1);
+    if (
+      step.call === "press" &&
+      previous?.call === "press" &&
+      previous.key !== undefined &&
+      previous.key === said.key
+    ) {
+      previous.times = (previous.times ?? 1) + 1;
+      previous.sentence = sentenceFor("press", said, previous.times);
+      return;
+    }
     // The step ends where the next line of the script begins, whatever that
     // line is, so a press found before then is this step's own.
     const next = timelineSteps[index + 1];
@@ -161,11 +186,14 @@ export function buildGuide(
     lastNote = caption?.text;
 
     if (down) guideStep.press = down.t;
-    if (said.text !== undefined && !said.password) guideStep.text = said.text;
-    if (said.role) {
-      guideStep.control = said.name
-        ? { role: said.role, name: said.name }
-        : { role: said.role };
+    if (said.text !== undefined && !said.secret) guideStep.text = said.text;
+    if (said.key !== undefined) guideStep.key = said.key;
+    if (said.role || said.name || said.label) {
+      const control: GuideStep["control"] = {};
+      if (said.role) control.role = said.role;
+      if (said.name) control.name = said.name;
+      if (said.label) control.label = said.label;
+      guideStep.control = control;
     }
 
     // The box of the control, or for a press with no locator (a click at a
@@ -211,6 +239,7 @@ export function buildGuide(
     .filter((mark) => !opened.has(mark.label))
     .map((mark, i) => ({
       label: mark.label,
+      caption: mark.label.charAt(0).toUpperCase() + mark.label.slice(1),
       t: mark.frame / fps,
       frame: options.beatFrame?.(mark.label) ?? mark.frame,
       image: `beats/${numbered(i + 1)}.png`,

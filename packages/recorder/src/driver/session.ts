@@ -305,10 +305,10 @@ export class RecordingSession {
   private readonly stepTargets: Record<string, Rect> = {};
   /**
    * What each step's control was called and what the call said, by the
-   * step's index: the controls sidecar, before a password's text is dropped.
+   * step's index: the controls sidecar, before a secret's text is dropped.
    */
   private readonly stepControls: Controls = {};
-  /** Steps whose typing went into a password field, by index. */
+  /** Steps whose typing went into a field for a secret, by index. */
   private readonly secretSteps = new Set<string>();
   /** Where the cursor rests in frame 0, before its track has a step. */
   private readonly cursorStart: Vec2;
@@ -1189,12 +1189,23 @@ export class RecordingSession {
 
   /** Type at a human cadence. The cursor stays where it is. */
   async type(text: string): Promise<void> {
-    // Before the first keystroke, where focus already is: a password's text
+    // Before the first keystroke, where focus already is: a secret's text
     // never reaches the controls sidecar. Keyed by the step running now,
     // which for typeInto's own typing is the typeInto.
     const steps = this.timeline.steps ?? [];
+    const index = String(steps.length - 1);
     if (steps.length > 0 && (await typingIsSecret(this.page))) {
-      this.secretSteps.add(String(steps.length - 1));
+      this.secretSteps.add(index);
+    }
+    // A bare `type()` has no locator, so the field it types into is the one
+    // with focus: read it as `boxOf` reads a step's target, once, with the
+    // same read that changes nothing. typeInto's own typing has its field
+    // already.
+    if (steps.at(-1)?.call === "type" && !this.stepControls[index]?.role) {
+      const control = await readControl(this.page.locator("*:focus").last());
+      if (control) {
+        this.stepControls[index] = { ...this.stepControls[index], ...control };
+      }
     }
     const schedule = typingSchedule(text, this.rng);
     const start = this.t;
@@ -1815,8 +1826,8 @@ export class RecordingSession {
   } {
     const steps = this.timeline.steps ?? [];
     const last = steps.at(-1);
-    // In step order, and with a password's text gone: what typed it stays
-    // known (`password`), what was typed does not.
+    // In step order, and with a secret's text gone: that a secret was typed
+    // stays known (`secret`), what was typed does not.
     const controls: Controls = {};
     const indices = Object.keys(this.stepControls).sort(
       (a, b) => Number(a) - Number(b),
@@ -1824,17 +1835,19 @@ export class RecordingSession {
     for (const index of indices) {
       // The control first, then what the call said, whatever order the two
       // were learned in: the file is read by people as well.
-      const { role, name, text, key, path, files } = this.stepControls[index];
+      const { role, name, label, text, key, path, files } =
+        this.stepControls[index];
       const secret = this.secretSteps.has(index);
       const entry: StepControl = {
         role,
         name,
+        label,
         text: secret ? undefined : text,
         key,
         path,
         files,
       };
-      if (secret) entry.password = true;
+      if (secret) entry.secret = true;
       // The fields a step does not have stay undefined, which JSON leaves out.
       controls[index] = entry;
     }

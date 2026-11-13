@@ -20,9 +20,9 @@ export function guideMarkdown(guide: Guide): string {
     } else {
       const { beat } = item;
       lines.push(
-        `Then: ${beat.label}.`,
+        `![${beat.caption}](${beat.image})`,
         "",
-        `![${beat.label}](${beat.image})`,
+        `*${beat.caption}*`,
         "",
       );
     }

@@ -45,10 +45,56 @@ describe("sentenceFor", () => {
       sentenceFor("typeInto", {
         role: "textbox",
         name: "Password",
-        password: true,
+        secret: true,
       }),
-    ).toBe("Type your password into **Password**.");
-    expect(sentenceFor("type", { password: true })).toBe("Type your password.");
+    ).toBe("Type your **Password**.");
+    expect(
+      sentenceFor("type", { role: "textbox", label: "API key", secret: true }),
+    ).toBe("Type your **API key**.");
+    expect(sentenceFor("type", { secret: true })).toBe(
+      "Type the secret into the field.",
+    );
+  });
+
+  it("names a control by the words on screen, and falls back to its name", () => {
+    expect(
+      sentenceFor("click", {
+        role: "button",
+        name: "Cancel shipment to Lagos",
+        label: "Cancel",
+      }),
+    ).toBe("Click **Cancel**.");
+    expect(
+      sentenceFor("typeInto", {
+        role: "textbox",
+        name: "Filter shipments",
+        label: "Filter by destination",
+        text: "berg",
+      }),
+    ).toBe('Type "berg" into **Filter by destination**.');
+    expect(sentenceFor("click", { role: "button", name: "Close dialog" })).toBe(
+      "Click **Close dialog**.",
+    );
+    expect(
+      sentenceFor("type", { role: "textbox", label: "Name", text: "Mira" }),
+    ).toBe('Type "Mira" into **Name**.');
+  });
+
+  it("says what a shortcut does, and gives both keyboards", () => {
+    expect(sentenceFor("press", { key: "ControlOrMeta+a" })).toBe(
+      "Select everything (Ctrl+A, or Cmd+A on a Mac).",
+    );
+    expect(sentenceFor("press", { key: "ControlOrMeta+k" })).toBe(
+      "Press **Ctrl+K** (**Cmd+K** on a Mac).",
+    );
+    expect(sentenceFor("press", { key: "Tab" }, 3)).toBe(
+      "Press **Tab** three times.",
+    );
+    expect(sentenceFor("press", { key: "Enter" }, 2)).toBe(
+      "Press **Enter** twice.",
+    );
+    expect(sentenceFor("press", { key: "Escape" })).toBe("Press **Esc**.");
+    expect(sentenceFor("press", { key: "Shift+a" })).toBe("Press **Shift+A**.");
   });
 
   it("names keys as the keyboard shows them", () => {

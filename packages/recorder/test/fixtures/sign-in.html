@@ -42,9 +42,16 @@
       #password {
         top: 100px;
       }
+      #api-key-label {
+        left: 40px;
+        top: 168px;
+      }
+      #api-key {
+        top: 160px;
+      }
       #sign-in {
         left: 140px;
-        top: 160px;
+        top: 220px;
         width: 120px;
         height: 40px;
       }
@@ -52,7 +59,7 @@
          a written guide cannot name, and has to point at instead. */
       #more {
         left: 300px;
-        top: 160px;
+        top: 220px;
         width: 40px;
         height: 40px;
       }
@@ -63,6 +70,9 @@
     <input id="email" type="email" />
     <label id="password-label" for="password">Password</label>
     <input id="password" type="password" />
+    <!-- A secret in a plain text field: only its label says so. -->
+    <label id="api-key-label" for="api-key">API key</label>
+    <input id="api-key" type="text" />
     <button id="sign-in" type="button">Sign in</button>
     <button id="more" data-testid="more" type="button">
       <svg width="16" height="16" viewBox="0 0 16 16">

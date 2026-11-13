@@ -198,14 +198,28 @@ export async function guide(argv: string[]): Promise<number> {
     process.stdout.write(`${where(single)}\n`);
   }
 
-  const unnamed = built.steps.filter(
-    (step) => NEEDS_A_NAME.has(step.call) && !step.control?.name,
-  );
+  // How far the guide leans on the page's names: controls that show no
+  // words, whose steps print the name a screen reader hears, and controls
+  // with no name at all, whose steps point at the picture.
+  const acting = built.steps.filter((step) => NEEDS_A_NAME.has(step.call));
+  const unshown = acting.filter((step) => !step.control?.label);
+  const unnamed = unshown.filter((step) => !step.control?.name);
+  const list = (steps: typeof acting) =>
+    `${steps.length === 1 ? "step" : "steps"} ${steps.map((s) => s.n).join(", ")}`;
+  let names: string;
+  if (unshown.length === 0) {
+    names = "Every control shows its name on the screen.";
+  } else {
+    names =
+      unshown.length === unnamed.length
+        ? ""
+        : `${unshown.length - unnamed.length} of ${acting.length} controls show no words, so the guide uses the name a screen reader hears (${list(unshown.filter((s) => s.control?.name))}).`;
+    if (unnamed.length > 0) {
+      names += `${names ? " " : ""}${unnamed.length} of ${acting.length} ${unnamed.length === 1 ? "control has" : "controls have"} no name at all, so the guide points at the picture (${list(unnamed)}).`;
+    }
+  }
   process.stdout.write(
-    `${built.title}: ${built.steps.length} ${built.steps.length === 1 ? "step" : "steps"}, ${built.beats.length} ${built.beats.length === 1 ? "beat" : "beats"}. ` +
-      (unnamed.length === 0
-        ? "The page gave every control a name.\n"
-        : `${unnamed.length} ${unnamed.length === 1 ? "control has" : "controls have"} no name on the page, so ${unnamed.length === 1 ? "its step points" : "their steps point"} at the picture: step ${unnamed.map((s) => s.n).join(", ")}.\n`),
+    `${built.title}: ${built.steps.length} ${built.steps.length === 1 ? "step" : "steps"}, ${built.beats.length} ${built.beats.length === 1 ? "beat" : "beats"}. ${names}\n`,
   );
 
   if (previous) {

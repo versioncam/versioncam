@@ -110,14 +110,17 @@ test("a recording keeps where each step's target was, beside the timeline", asyn
  * The name is the one the page gives the control, read the way a screen
  * reader gets it: a `<label>`'s words for a field, a button's own text. A
  * control with no name gets its role alone, which is what lets a guide say
- * honestly that it cannot name it. And a password is never written down: the
- * entry says a password was typed, and the file does not hold it.
+ * honestly that it cannot name it. A secret is never written down, in a
+ * password field or in a plain field whose label says it holds a key: the
+ * entry says a secret was typed, and the file does not hold it. And a bare
+ * `type()`, which has no locator, is told the field that has focus.
  */
 test("a recording keeps what each step's control is called, beside the timeline", async () => {
   test.setTimeout(90_000);
   const browser = await launchBrowser();
   try {
     const secret = "not-written-anywhere";
+    const key = "sk-also-not-written";
     const signingIn = clip(
       "controls",
       { title: "Controls", viewport: { width: 1000, height: 700 }, seed: 3 },
@@ -127,6 +130,7 @@ test("a recording keeps what each step's control is called, beside the timeline"
         await s.typeInto(s.byLabel("Email"), "mira@example.com");
         await s.typeInto(s.byLabel("Password"), secret);
         await s.press("Tab");
+        await s.type(key);
         await s.click(s.byRole("button", { name: "Sign in" }));
         await s.click(s.byTestId("more"));
         await s.hold(200);
@@ -143,21 +147,36 @@ test("a recording keeps what each step's control is called, beside the timeline"
       "typeInto",
       "typeInto",
       "press",
+      "type",
       "click",
       "click",
       "hold",
     ]);
     // By the step's index, and only the steps that have something to say:
     // not `offCamera`, not `hold`.
+    // The words on screen (`label`) beside the accessible name; the icon
+    // button shows none.
     expect(controls).toEqual({
       "1": { path: "/sign-in.html" },
-      "2": { role: "textbox", name: "Email", text: "mira@example.com" },
-      "3": { role: "textbox", name: "Password", password: true },
+      "2": {
+        role: "textbox",
+        name: "Email",
+        label: "Email",
+        text: "mira@example.com",
+      },
+      "3": {
+        role: "textbox",
+        name: "Password",
+        label: "Password",
+        secret: true,
+      },
       "4": { key: "Tab" },
-      "5": { role: "button", name: "Sign in" },
-      "6": { role: "button" },
+      "5": { role: "textbox", name: "API key", label: "API key", secret: true },
+      "6": { role: "button", name: "Sign in", label: "Sign in" },
+      "7": { role: "button" },
     });
     expect(raw).not.toContain(secret);
+    expect(raw).not.toContain(key);
   } finally {
     await browser.close();
   }
