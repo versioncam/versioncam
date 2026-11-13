@@ -115,6 +115,7 @@ export const FLAGS: Record<string, readonly string[]> = {
   doctor: [],
   dsl: [],
   frame: ["t", "at"],
+  guide: ["single", "against"],
   init: ["force", "into", "claude"],
   inspect: ["json", "viewport"],
   install: ["with-deps", "full"],

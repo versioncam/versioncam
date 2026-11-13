@@ -6,6 +6,7 @@ import { cloud } from "./commands/cloud.js";
 import { doctor } from "./commands/doctor.js";
 import { dsl } from "./commands/dsl.js";
 import { frame } from "./commands/frame.js";
+import { guide } from "./commands/guide.js";
 import { init } from "./commands/init.js";
 import { inspect } from "./commands/inspect.js";
 import { install } from "./commands/install.js";
@@ -35,6 +36,7 @@ const COMMANDS: Record<string, Command> = {
   stability,
   sheet,
   frame,
+  guide,
   preview,
   review,
   inspect,
