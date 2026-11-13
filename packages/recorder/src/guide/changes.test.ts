@@ -27,17 +27,21 @@ function guide(steps: GuideStep[]): Guide {
 
 const before = guide([
   step(1, "typeInto", 'Type "Mira Halloran" into **Recipient**.', {
-    control: { role: "textbox", name: "Recipient" },
+    control: { role: "textbox", name: "Recipient", label: "Recipient" },
     text: "Mira Halloran",
     look: "a",
   }),
   step(2, "typeInto", 'Type "Reykjavík" into **Destination**.', {
-    control: { role: "textbox", name: "Destination" },
+    control: { role: "textbox", name: "Destination", label: "Destination" },
     text: "Reykjavík",
     look: "a",
   }),
   step(3, "click", "Click **Create shipment**.", {
-    control: { role: "button", name: "Create shipment" },
+    control: {
+      role: "button",
+      name: "Create shipment",
+      label: "Create shipment",
+    },
     look: "b",
   }),
 ]);
@@ -48,14 +52,18 @@ describe("compareGuides", () => {
       {
         ...before.steps[0],
         sentence: 'Type "Mira Halloran" into **Send to**.',
-        control: { role: "textbox", name: "Send to" },
+        control: { role: "textbox", name: "Send to", label: "Send to" },
         look: "a",
       },
       before.steps[1],
       {
         ...before.steps[2],
         sentence: "Click **New shipment**.",
-        control: { role: "button", name: "New shipment" },
+        control: {
+          role: "button",
+          name: "New shipment",
+          label: "New shipment",
+        },
         look: "c",
       },
     ]);

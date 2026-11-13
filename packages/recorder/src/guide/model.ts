@@ -1,7 +1,12 @@
 import { evalCamera } from "../core/camera.js";
 import type { Rect, Timeline } from "../core/timeline.js";
 import type { Controls, Targets } from "../driver/reports.js";
-import { GUIDE_CALLS, bold, sentenceFor } from "./sentences.js";
+import {
+  GUIDE_CALLS,
+  nameMarkdown,
+  sentenceFor,
+  shownName,
+} from "./sentences.js";
 
 /**
  * A guide: the clip's steps in words, each with the picture of its control,
@@ -49,11 +54,17 @@ export type GuideStep = {
   /** The second its pointer goes down, for a step that presses one. */
   press?: number;
   /**
-   * The control: its role, the name a screen reader hears, and the words on
-   * it as the screen shows them. The sentence prints the words when there
-   * are some.
+   * The control: its role, the name a screen reader hears, the words on it
+   * as the screen shows them, and the author's description of it. The
+   * sentence prints the words when there are some, then the description,
+   * then the name.
    */
-  control?: { role?: string; name?: string; label?: string };
+  control?: {
+    role?: string;
+    name?: string;
+    label?: string;
+    described?: string;
+  };
   /** The key a `press` step pressed, and how many times in a row. */
   key?: string;
   times?: number;
@@ -140,6 +151,9 @@ export function buildGuide(
   timelineSteps.forEach((step, index) => {
     if (!GUIDE_CALLS.has(step.call) || index === firstOpen) return;
     const said = controls[String(index)] ?? {};
+    // Work off camera is a step only when the author said what a reader
+    // does there; without words it is the clip's own setup.
+    if (step.call === "offCamera" && !said.guide) return;
     const t = step.frame / fps;
 
     // The same key pressed again straight after is one step, said with a
@@ -159,9 +173,14 @@ export function buildGuide(
     // line is, so a press found before then is this step's own.
     const next = timelineSteps[index + 1];
     const end = next ? next.frame / fps : Infinity;
-    const down = timeline.pointer.find(
-      (p) => p.kind === "down" && p.t >= t && p.t < end,
-    );
+    // Work off camera presses nothing a viewer sees, whatever the clip's
+    // own code did to the page.
+    const down =
+      step.call === "offCamera"
+        ? undefined
+        : timeline.pointer.find(
+            (p) => p.kind === "down" && p.t >= t && p.t < end,
+          );
 
     // Numbered once the list is final: steps can still merge below.
     const n = 0;
@@ -189,11 +208,12 @@ export function buildGuide(
     if (down) guideStep.press = down.t;
     if (said.text !== undefined && !said.secret) guideStep.text = said.text;
     if (said.key !== undefined) guideStep.key = said.key;
-    if (said.role || said.name || said.label) {
+    if (said.role || said.name || said.label || said.described) {
       const control: GuideStep["control"] = {};
       if (said.role) control.role = said.role;
       if (said.name) control.name = said.name;
       if (said.label) control.label = said.label;
+      if (said.described) control.described = said.described;
       guideStep.control = control;
     }
 
@@ -341,10 +361,10 @@ function replacements(steps: GuideStep[]): GuideStep[] {
   const out: GuideStep[] = [];
   for (let i = 0; i < steps.length; i += 1) {
     const [click, select, typing] = [steps[i], steps[i + 1], steps[i + 2]];
-    const field = click.control?.label ?? click.control?.name;
+    const field = click.control ? shownName(click.control) : undefined;
     const same =
-      typing &&
-      (typing.control?.label ?? typing.control?.name) === field &&
+      typing?.control &&
+      shownName(typing.control) === field &&
       typing.text !== undefined;
     if (
       click.call === "click" &&
@@ -358,7 +378,7 @@ function replacements(steps: GuideStep[]): GuideStep[] {
     ) {
       out.push({
         ...click,
-        sentence: `Replace the text in ${bold(field)} with "${typing.text}".`,
+        sentence: `Replace the text in ${nameMarkdown(click.control ?? {})} with "${typing.text}".`,
         text: typing.text,
         note: click.note ?? select.note ?? typing.note,
       });

@@ -7,13 +7,18 @@ import type { StepControl } from "../driver/reports.js";
  * Written by a table rather than by a model, so the same recording always
  * gives the same words, a reviewer can read every sentence the guide could
  * ever say in this file, and a changed sentence in a guide means the app
- * changed. The control's name goes in bold, as the reader will see it on the
- * screen; typed text goes in quotes, as the reader will type it.
+ * changed. Typed text goes in quotes, as the reader will type it.
  *
- * A control the page gave no name is pointed at instead: "the control in the
+ * Bold means the words are on the screen. A control's visible words print in
+ * bold, because they are what a reader looks for. A name the screen does not
+ * show, the author's description or the name a screen reader hears (a
+ * tooltip, an image's alt text, an `aria-label`), prints plain: "Open the
+ * text tab." A sentence without bold sends the reader to the picture.
+ *
+ * A control with no name at all is pointed at instead: "the control in the
  * picture". Each step that has a target has a picture, cropped around it, so
- * the sentence is still true; it is just less use read aloud, and a count of
- * them says how far a guide depends on the app's accessibility.
+ * the sentence is still true; it is just less use read aloud, and the guide
+ * command lists those steps so the clip's author can name them.
  */
 
 /** The calls a guide shows as steps, in the reader's words. */
@@ -26,6 +31,8 @@ export const GUIDE_CALLS: ReadonlySet<string> = new Set([
   "lasso",
   "fileWindow",
   "open",
+  // Only with the author's words for it; see `buildGuide`.
+  "offCamera",
 ]);
 
 /**
@@ -44,7 +51,12 @@ export const NEEDS_A_NAME: ReadonlySet<string> = new Set([
  * "**Beta**" prints as itself. The page and `guide.md` read the same escapes.
  */
 export function bold(name: string): string {
-  return `**${name.replace(/([\\*_`[\]])/g, "\\$1")}**`;
+  return `**${plain(name)}**`;
+}
+
+/** A name with Markdown's own characters escaped, as `bold` does, unbolded. */
+function plain(name: string): string {
+  return name.replace(/([\\*_`[\]])/g, "\\$1");
 }
 
 /** Text as the reader types it, in quotes. */
@@ -91,6 +103,19 @@ const SHORTCUTS: Record<string, string> = {
   f: "Find",
 };
 
+/**
+ * What pressing a key does, when its sentence can say it: the common
+ * shortcuts, pressed once. Anything else, Esc say, does what the app makes it
+ * do, which only the clip's author can say.
+ */
+export function keyIntent(key: string, count = 1): string | undefined {
+  const parts = key.split("+");
+  if (count !== 1 || parts.length !== 2 || parts[0] !== "ControlOrMeta") {
+    return undefined;
+  }
+  return SHORTCUTS[parts[1].toLowerCase()];
+}
+
 /** "twice", "three times": how many times, as a person says it. */
 function times(count: number): string {
   const words = [
@@ -122,8 +147,8 @@ export function pressSentence(key: string, count = 1): string {
   if (mods.length === 1 && mods[0] === "ControlOrMeta") {
     const cap = keyName(last);
     const both = `Ctrl+${cap}, or Cmd+${cap} on a Mac`;
-    const intent = SHORTCUTS[last.toLowerCase()];
-    if (intent && count === 1) return `${intent} (${both}).`;
+    const intent = keyIntent(key, count);
+    if (intent) return `${intent} (${both}).`;
     return `Press ${bold(`Ctrl+${cap}`)}${again} (${bold(`Cmd+${cap}`)} on a Mac).`;
   }
   return `Press ${bold(keyName(key))}${again}.`;
@@ -153,10 +178,24 @@ function clickOn(role: string | undefined, name: string): string {
 
 /**
  * The name a guide prints for a control: the words on it as the screen shows
- * them, or, for a control that shows none, the name a screen reader hears.
+ * them; for a control that shows none, the author's description; and failing
+ * that, the name a screen reader hears. A description never replaces words
+ * the screen shows: those are what a reader looks for, and what makes the
+ * guide follow a rename.
  */
-export function shownName(said: StepControl): string | undefined {
-  return said.label ?? said.name;
+export function shownName(
+  said: Pick<StepControl, "label" | "described" | "name">,
+): string | undefined {
+  return said.label ?? said.described ?? said.name;
+}
+
+/** The name as a sentence prints it: in bold only when the screen shows it. */
+export function nameMarkdown(
+  said: Pick<StepControl, "label" | "described" | "name">,
+): string | undefined {
+  if (said.label) return bold(said.label);
+  const other = said.described ?? said.name;
+  return other ? plain(other) : undefined;
 }
 
 /**
@@ -169,8 +208,7 @@ export function sentenceFor(
   said: StepControl = {},
   count = 1,
 ): string {
-  const shown = shownName(said);
-  const name = shown ? bold(shown) : undefined;
+  const name = nameMarkdown(said);
   switch (call) {
     case "click":
       return name
@@ -208,6 +246,9 @@ export function sentenceFor(
     }
     case "open":
       return `Go to ${bold(said.path ?? "/")}.`;
+    case "offCamera":
+      // The author's own sentence, for work the film cannot show.
+      return said.guide ?? "";
     default:
       return name ? `Use ${name}.` : "Use the control in the picture.";
   }

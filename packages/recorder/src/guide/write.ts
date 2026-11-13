@@ -12,6 +12,7 @@ import type { Rect } from "../core/timeline.js";
 import { launchBrowser } from "../driver/launch.js";
 import { CONTROLS_FILE, TARGETS_FILE } from "../driver/reports.js";
 import type { Controls, Targets } from "../driver/reports.js";
+import type { Timeline } from "../core/timeline.js";
 import { pngSize } from "../publish/manifest.js";
 import { frameAreaFor } from "../render/presentation.js";
 import {
@@ -41,7 +42,13 @@ export async function writeGuide(
   config: ResolvedConfig,
   id: string,
   options: { single?: boolean } = {},
-): Promise<{ guide: Guide; out: string; single?: string }> {
+): Promise<{
+  guide: Guide;
+  out: string;
+  single?: string;
+  timeline: Timeline;
+  controls: Controls;
+}> {
   const dir = join(config.recordingsDir, id);
   const timeline = await readTimeline(config, id);
   const targets = readJson<Targets>(join(dir, TARGETS_FILE)) ?? {};
@@ -135,7 +142,7 @@ export async function writeGuide(
     }),
   );
 
-  if (!options.single) return { guide: built, out };
+  if (!options.single) return { guide: built, out, timeline, controls };
   // The page with the film and every picture inside it, so it is one file
   // that opens anywhere: from a disk, a mail, a phone. The mp4 alone: every
   // browser a person opens it in plays H.264, and the WebM would triple the
@@ -151,7 +158,7 @@ export async function writeGuide(
       size,
     }),
   );
-  return { guide: built, out, single };
+  return { guide: built, out, single, timeline, controls };
 }
 
 export function readJson<T>(file: string): T | null {

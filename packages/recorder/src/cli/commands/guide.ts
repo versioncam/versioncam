@@ -5,6 +5,7 @@ import { CONTROLS_FILE } from "../../driver/reports.js";
 import { loadConfig } from "../../loader.js";
 import type { Guide } from "../../guide/model.js";
 import { compareGuides } from "../../guide/changes.js";
+import { STOPS_A_READER, findings } from "../../guide/findings.js";
 import { NEEDS_A_NAME } from "../../guide/sentences.js";
 import { readJson, writeGuide } from "../../guide/write.js";
 
@@ -25,6 +26,7 @@ export async function guide(argv: string[]): Promise<number> {
     options: {
       single: { type: "boolean", default: false },
       against: { type: "string" },
+      strict: { type: "boolean", default: false },
     },
     strict: false,
     allowPositionals: true,
@@ -32,7 +34,7 @@ export async function guide(argv: string[]): Promise<number> {
   const id = positionals[0] as string | undefined;
   if (!id) {
     process.stderr.write(
-      "guide needs a clip id. Usage: versioncam guide <id> [--single] [--against <guide.json>]\n",
+      "guide needs a clip id. Usage: versioncam guide <id> [--single] [--against <guide.json>] [--strict]\n",
     );
     return 1;
   }
@@ -83,6 +85,8 @@ export async function guide(argv: string[]): Promise<number> {
     guide: built,
     out,
     single,
+    timeline,
+    controls,
   } = await writeGuide(config, id, {
     single: values.single === true,
   });
@@ -91,34 +95,64 @@ export async function guide(argv: string[]): Promise<number> {
   if (single) process.stdout.write(`${where(single)}\n`);
 
   // How far the guide leans on the page's names: controls that show no
-  // words, whose steps print the name a screen reader hears, and controls
-  // with no name at all, whose steps point at the picture.
+  // words, whose steps print the author's description or the name a screen
+  // reader hears, and controls with no name at all, whose steps point at
+  // the picture.
   const acting = built.steps.filter((step) => NEEDS_A_NAME.has(step.call));
   const unshown = acting.filter((step) => !step.control?.label);
-  const unnamed = unshown.filter((step) => !step.control?.name);
+  const byAuthor = unshown.filter((step) => step.control?.described);
+  const byReader = unshown.filter(
+    (step) => !step.control?.described && step.control?.name,
+  );
+  const unnamed = unshown.filter(
+    (step) => !step.control?.described && !step.control?.name,
+  );
   const list = (steps: typeof acting) =>
     `${steps.length === 1 ? "step" : "steps"} ${steps.map((s) => s.n).join(", ")}`;
-  let names: string;
+  // "1 of 4 controls shows", "2 of 4 controls show": the verb agrees with
+  // the count, not with "controls".
+  const of = (steps: typeof acting) => `${steps.length} of ${acting.length}`;
+  const verb = (steps: typeof acting, one: string, many: string) =>
+    steps.length === 1 ? one : many;
+  const names: string[] = [];
   if (unshown.length === 0) {
-    names = "Every control shows its name on the screen.";
-  } else {
-    names =
-      unshown.length === unnamed.length
-        ? ""
-        : `${unshown.length - unnamed.length} of ${acting.length} controls show no words, so the guide uses the name a screen reader hears (${list(unshown.filter((s) => s.control?.name))}).`;
-    if (unnamed.length > 0) {
-      names += `${names ? " " : ""}${unnamed.length} of ${acting.length} ${unnamed.length === 1 ? "control has" : "controls have"} no name at all, so the guide points at the picture (${list(unnamed)}).`;
-    }
+    names.push("Every control shows its name on the screen.");
+  }
+  if (byReader.length > 0) {
+    names.push(
+      `${of(byReader)} controls ${verb(byReader, "shows", "show")} no words, so the guide uses the name a screen reader hears (${list(byReader)}).`,
+    );
+  }
+  if (byAuthor.length > 0) {
+    names.push(
+      `${of(byAuthor)} controls ${verb(byAuthor, "shows", "show")} no words, so the guide uses the clip's description (${list(byAuthor)}).`,
+    );
+  }
+  if (unnamed.length > 0) {
+    names.push(
+      `${of(unnamed)} controls ${verb(unnamed, "has", "have")} no name at all, so the guide points at the picture (${list(unnamed)}).`,
+    );
   }
   process.stdout.write(
-    `${built.title}: ${built.steps.length} ${built.steps.length === 1 ? "step" : "steps"}, ${built.beats.length} ${built.beats.length === 1 ? "beat" : "beats"}. ${names}\n`,
+    `${built.title}: ${built.steps.length} ${built.steps.length === 1 ? "step" : "steps"}, ${built.beats.length} ${built.beats.length === 1 ? "beat" : "beats"}. ${names.join(" ")}\n`,
   );
+
+  // Where a reader would get stuck, each with what to write in the clip.
+  const found = findings(built, timeline, controls);
+  for (const finding of found) process.stdout.write(`${finding.text}\n`);
+  const stopping = found.filter((f) => STOPS_A_READER.has(f.kind)).length;
 
   if (previous) {
     const changes = compareGuides(previous, built);
     writeFileSync(join(out, "changes.md"), changes.text);
     process.stdout.write(`\n${changes.text}`);
     process.stdout.write(`${where(join(out, "changes.md"))}\n`);
+  }
+  if (values.strict === true && stopping > 0) {
+    process.stdout.write(
+      `A reader can't get past ${stopping === 1 ? "one" : stopping} of these, so --strict fails.\n`,
+    );
+    return 1;
   }
   return 0;
 }

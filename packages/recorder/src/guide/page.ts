@@ -113,7 +113,7 @@ export function guidePage(guide: Guide, sources: PageSources): string {
         ${step.note ? `<p class="note">${escapeHtml(step.note)}</p>` : ""}
         ${
           step.crop
-            ? `<img class="crop" src="${escapeHtml(sources.picture(step.crop))}"${sizeAttributes(sources, step.crop)} alt="Step ${step.n}: ${escapeHtml(step.control?.label ?? step.control?.name ?? "the control")}" loading="lazy">`
+            ? `<img class="crop" src="${escapeHtml(sources.picture(step.crop))}"${sizeAttributes(sources, step.crop)} alt="Step ${step.n}: ${escapeHtml(step.control?.label ?? step.control?.described ?? step.control?.name ?? "the control")}" loading="lazy">`
             : ""
         }
       </li>`;

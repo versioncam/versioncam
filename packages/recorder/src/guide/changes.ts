@@ -1,5 +1,5 @@
 import type { Guide, GuideStep } from "./model.js";
-import { bold } from "./sentences.js";
+import { nameMarkdown, shownName } from "./sentences.js";
 
 /**
  * What changed between two guides of the same clip, in words: the first
@@ -70,10 +70,9 @@ function differences(old: GuideStep, now: GuideStep): string[] {
   const oldName = shown(old);
   const newName = shown(now);
   if (oldName !== newName) {
-    if (oldName && newName)
-      out.push(`${bold(oldName)} is now ${bold(newName)}.`);
-    else if (newName) out.push(`the control has a name now: ${bold(newName)}.`);
-    else if (oldName) out.push(`${bold(oldName)} has no name now.`);
+    if (oldName && newName) out.push(`${named(old)} is now ${named(now)}.`);
+    else if (newName) out.push(`the control has a name now: ${named(now)}.`);
+    else if (oldName) out.push(`${named(old)} has no name now.`);
   } else if (
     newName &&
     old.control?.name &&
@@ -81,7 +80,7 @@ function differences(old: GuideStep, now: GuideStep): string[] {
     old.control.name !== now.control.name
   ) {
     out.push(
-      `${bold(newName)} looks the same, but a screen reader now hears "${now.control.name}" where it heard "${old.control.name}".`,
+      `${named(now)} looks the same, but a screen reader now hears "${now.control.name}" where it heard "${old.control.name}".`,
     );
   }
   const oldText = textOf(old);
@@ -99,7 +98,7 @@ function differences(old: GuideStep, now: GuideStep): string[] {
   if (out.length === 0 && old.look && now.look && old.look !== now.look) {
     out.push(
       newName
-        ? `${bold(newName)} looks different. Its name has not changed.`
+        ? `${named(now)} looks different. Its name has not changed.`
         : "the control looks different in the picture.",
     );
   }
@@ -108,7 +107,12 @@ function differences(old: GuideStep, now: GuideStep): string[] {
 
 /** The words a guide prints for a step's control. */
 function shown(step: GuideStep): string | undefined {
-  return step.control?.label ?? step.control?.name;
+  return shownName(step.control ?? {});
+}
+
+/** Those words as its sentence prints them: bold only when on the screen. */
+function named(step: GuideStep): string {
+  return nameMarkdown(step.control ?? {}) ?? "";
 }
 
 /** The text a typing step typed; nothing for any other step, or a secret. */

@@ -53,11 +53,22 @@ const targets = {
   "5": { x: 61, y: 284, w: 298, h: 42.5 },
   "7": { x: 61, y: 342.5, w: 143.453125, h: 40.5 },
 };
+// As the example's recording has them: each control shows its name.
 const controls = {
   "0": { path: "/" },
-  "3": { role: "textbox", name: "Recipient", text: "Mira Halloran" },
-  "5": { role: "textbox", name: "Destination", text: "Reykjavík" },
-  "7": { role: "button", name: "Create shipment" },
+  "3": {
+    role: "textbox",
+    name: "Recipient",
+    label: "Recipient",
+    text: "Mira Halloran",
+  },
+  "5": {
+    role: "textbox",
+    name: "Destination",
+    label: "Destination",
+    text: "Reykjavík",
+  },
+  "7": { role: "button", name: "Create shipment", label: "Create shipment" },
 };
 
 describe("buildGuide", () => {
@@ -161,7 +172,12 @@ describe("buildGuide", () => {
   it("keeps no text for a password", () => {
     const guide = buildGuide(shipment(), targets, {
       ...controls,
-      "5": { role: "textbox", name: "Password", secret: true },
+      "5": {
+        role: "textbox",
+        name: "Password",
+        label: "Password",
+        secret: true,
+      },
     });
     expect(guide.steps[1].sentence).toBe("Type your **Password**.");
     expect(guide.steps[1].text).toBeUndefined();
@@ -237,6 +253,56 @@ describe("buildGuide, keys and names", () => {
       role: "button",
       name: "Create a new shipment",
       label: "Create shipment",
+    });
+  });
+});
+
+describe("buildGuide, with the author's words", () => {
+  it("makes work off camera a step only when the author said what a reader does", () => {
+    const timeline = shipment();
+    timeline.steps = [
+      { frame: 0, call: "offCamera" },
+      { frame: 0, call: "open" },
+      { frame: 60, call: "click" },
+      { frame: 100, call: "offCamera" },
+      { frame: 100, call: "offCamera" },
+      { frame: 140, call: "click" },
+    ];
+    const guide = buildGuide(
+      timeline,
+      { "2": targets["3"], "5": targets["7"] },
+      {
+        "1": { path: "/" },
+        "2": { role: "textbox", name: "Recipient", label: "Recipient" },
+        "4": { guide: "Paste your address into Recipient." },
+        "5": {
+          role: "button",
+          name: "Create shipment",
+          label: "Create shipment",
+        },
+      },
+    );
+    // The setup before the first step and the paste without words are not
+    // steps; the paste with words is, with no picture and no press.
+    expect(guide.steps.map((s) => [s.n, s.call, s.sentence])).toEqual([
+      [1, "click", "Click **Recipient**."],
+      [2, "offCamera", "Paste your address into Recipient."],
+      [3, "click", "Click **Create shipment**."],
+    ]);
+    expect(guide.steps[1].crop).toBeUndefined();
+    expect(guide.steps[1].press).toBeUndefined();
+    expect(guide.steps[1].t).toBeCloseTo(100 / 60);
+  });
+
+  it("prints the author's description plain, and keeps it beside the names", () => {
+    const guide = buildGuide(shipment(), targets, {
+      ...controls,
+      "7": { role: "button", described: "the create button" },
+    });
+    expect(guide.steps[2].sentence).toBe("Click the create button.");
+    expect(guide.steps[2].control).toEqual({
+      role: "button",
+      described: "the create button",
     });
   });
 });
