@@ -15,7 +15,12 @@ import {
 } from "./page-hooks.js";
 import { ClipReplay } from "./replay.js";
 import type { ReplayMode } from "./replay.js";
-import { writeFailure, writeSettles, writeTargets } from "./reports.js";
+import {
+  writeControls,
+  writeFailure,
+  writeSettles,
+  writeTargets,
+} from "./reports.js";
 import type { SettleReport } from "./settle.js";
 import { RecordingSession } from "./session.js";
 
@@ -299,7 +304,9 @@ export async function runClip(
     }
     const timeline = session.finish();
     writeSettles(dir, session.settles);
-    writeTargets(dir, session.evidence().targets);
+    const { targets, controls } = session.evidence();
+    writeTargets(dir, targets);
+    writeControls(dir, controls);
     replay?.write();
     return { timeline, dir, cost: session.cost, settles: session.settles };
   } catch (error) {
@@ -313,6 +320,7 @@ export async function runClip(
     try {
       writeSettles(dir, session.settles);
       writeTargets(dir, evidence.targets);
+      writeControls(dir, evidence.controls);
     } catch {
       // Said by the error on its way up, which is the more useful of the two.
     }

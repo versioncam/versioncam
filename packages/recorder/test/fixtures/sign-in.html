@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Sign in</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        background: #ffffff;
+        font-family: Arial, Helvetica, sans-serif;
+      }
+      label,
+      input,
+      button {
+        position: absolute;
+        font-size: 16px;
+      }
+      input {
+        left: 140px;
+        width: 260px;
+        height: 36px;
+        border: 1px solid #999999;
+      }
+      #email-label {
+        left: 40px;
+        top: 48px;
+      }
+      #email {
+        top: 40px;
+      }
+      #password-label {
+        left: 40px;
+        top: 108px;
+      }
+      #password {
+        top: 100px;
+      }
+      #sign-in {
+        left: 140px;
+        top: 160px;
+        width: 120px;
+        height: 40px;
+      }
+      /* An icon and nothing else: no text, no aria-label. The kind of control
+         a written guide cannot name, and has to point at instead. */
+      #more {
+        left: 300px;
+        top: 160px;
+        width: 40px;
+        height: 40px;
+      }
+    </style>
+  </head>
+  <body>
+    <label id="email-label" for="email">Email</label>
+    <input id="email" type="email" />
+    <label id="password-label" for="password">Password</label>
+    <input id="password" type="password" />
+    <button id="sign-in" type="button">Sign in</button>
+    <button id="more" data-testid="more" type="button">
+      <svg width="16" height="16" viewBox="0 0 16 16">
+        <circle cx="3" cy="8" r="2" />
+        <circle cx="8" cy="8" r="2" />
+        <circle cx="13" cy="8" r="2" />
+      </svg>
+    </button>
+  </body>
+</html>

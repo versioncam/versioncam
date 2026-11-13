@@ -50,6 +50,50 @@ export function writeTargets(dir: string, targets: Targets): void {
   );
 }
 
+export const CONTROLS_FILE = "controls.json";
+
+/**
+ * What each step used and said, by the step's index in the timeline's
+ * `steps`, as `targets.json` keys its boxes.
+ *
+ * `targets.json` says where a step's control was; this says what it was
+ * called and what the call asked of it, which is what a written guide needs
+ * and a box cannot give: "Click **Create shipment**", not "click here". Its
+ * own file for the reason `targets.json` is: the timeline is compared byte
+ * for byte between runs and versions, and nothing here belongs to capture or
+ * render.
+ *
+ * - `role` and `name` are the control's accessible role and name as the page
+ *   had them when the step measured its target, read once, the way a screen
+ *   reader would get them. No `name` when the page gave it none.
+ * - `text` is what `typeInto` and `type` typed, `key` what `press` pressed,
+ *   `path` what `open` opened, `files` the names a `fileWindow` listed.
+ * - `password` marks typing that went into a password field, whose `text` is
+ *   never written: a clip types a password from the environment, and this
+ *   file sits beside recordings that get published and guides that get
+ *   committed.
+ *
+ * Only a step with something to say has an entry.
+ */
+export type StepControl = {
+  role?: string;
+  name?: string;
+  text?: string;
+  key?: string;
+  path?: string;
+  files?: string[];
+  password?: true;
+};
+
+export type Controls = Record<string, StepControl>;
+
+export function writeControls(dir: string, controls: Controls): void {
+  writeFileSync(
+    join(dir, CONTROLS_FILE),
+    `${JSON.stringify(controls, null, 2)}\n`,
+  );
+}
+
 export type Failure = {
   message: string;
   /** The last frame captured before it gave up; -1 if none was. */

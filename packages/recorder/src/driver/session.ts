@@ -31,6 +31,8 @@ import type { RecordingTiming } from "../core/timing.js";
 import { TICK_MS, isNavigationError, settlePage, withinMs } from "./settle.js";
 import type { SettleOptions, SettleReport } from "./settle.js";
 import { FRAME_PROBE, SYNC_TRANSITIONS } from "./page-hooks.js";
+import { argumentsSaid, readControl, typingIsSecret } from "./controls.js";
+import type { Controls, StepControl } from "./reports.js";
 import { drawFileWindow, fileRows } from "./file-window.js";
 import type { FileWindowOptions, StagedFile } from "./file-window.js";
 import type { FrameProbe } from "./page-hooks.js";
@@ -301,6 +303,13 @@ export class RecordingSession {
   private readonly cameraWrites: CameraWrite[] = [];
   /** The first box each step measured, by the step's index. */
   private readonly stepTargets: Record<string, Rect> = {};
+  /**
+   * What each step's control was called and what the call said, by the
+   * step's index: the controls sidecar, before a password's text is dropped.
+   */
+  private readonly stepControls: Controls = {};
+  /** Steps whose typing went into a password field, by index. */
+  private readonly secretSteps = new Set<string>();
   /** Where the cursor rests in frame 0, before its track has a step. */
   private readonly cursorStart: Vec2;
 
@@ -1180,6 +1189,13 @@ export class RecordingSession {
 
   /** Type at a human cadence. The cursor stays where it is. */
   async type(text: string): Promise<void> {
+    // Before the first keystroke, where focus already is: a password's text
+    // never reaches the controls sidecar. Keyed by the step running now,
+    // which for typeInto's own typing is the typeInto.
+    const steps = this.timeline.steps ?? [];
+    if (steps.length > 0 && (await typingIsSecret(this.page))) {
+      this.secretSteps.add(String(steps.length - 1));
+    }
     const schedule = typingSchedule(text, this.rng);
     const start = this.t;
     for (const [index, char] of [...text].entries()) {
@@ -1344,7 +1360,19 @@ export class RecordingSession {
     // control it acts on. A step's own later measurements (typeInto clicking
     // the field it already measured) must not replace it.
     const steps = this.timeline.steps ?? [];
-    if (steps.length > 0) this.stepTargets[String(steps.length - 1)] ??= rect;
+    const index = String(steps.length - 1);
+    if (steps.length > 0 && !(index in this.stepTargets)) {
+      this.stepTargets[index] = rect;
+      // And what that control is called, read here and only here, so it is
+      // the same element at the same moment as the box: once per step, after
+      // the page has arrived, before anything moves. The read writes nothing
+      // and spends no page time (see `controls.ts`), which the recordings'
+      // hashes before and after it was added are the proof of.
+      const control = await readControl(locator);
+      if (control) {
+        this.stepControls[index] = { ...this.stepControls[index], ...control };
+      }
+    }
     return rect;
   }
 
@@ -1762,6 +1790,12 @@ export class RecordingSession {
           if (typeof value !== "function" || NOT_A_STEP.test(key)) return value;
           return (...args: unknown[]) => {
             steps.push({ frame: this.frame + 1, call: prefix + key });
+            // What the call asked for, for the controls sidecar. Taken here,
+            // synchronously, because the arguments exist nowhere else once
+            // the call returns, and because some calls (`caption`) are not
+            // async and must stay that way.
+            const said = argumentsSaid(prefix + key, args);
+            if (said) this.stepControls[String(steps.length - 1)] = said;
             return (value as (...a: unknown[]) => unknown).apply(obj, args);
           };
         },
@@ -1776,12 +1810,37 @@ export class RecordingSession {
    */
   evidence(): {
     targets: Record<string, Rect>;
+    controls: Controls;
     step: { index: number; call: string } | null;
   } {
     const steps = this.timeline.steps ?? [];
     const last = steps.at(-1);
+    // In step order, and with a password's text gone: what typed it stays
+    // known (`password`), what was typed does not.
+    const controls: Controls = {};
+    const indices = Object.keys(this.stepControls).sort(
+      (a, b) => Number(a) - Number(b),
+    );
+    for (const index of indices) {
+      // The control first, then what the call said, whatever order the two
+      // were learned in: the file is read by people as well.
+      const { role, name, text, key, path, files } = this.stepControls[index];
+      const secret = this.secretSteps.has(index);
+      const entry: StepControl = {
+        role,
+        name,
+        text: secret ? undefined : text,
+        key,
+        path,
+        files,
+      };
+      if (secret) entry.password = true;
+      // The fields a step does not have stay undefined, which JSON leaves out.
+      controls[index] = entry;
+    }
     return {
       targets: { ...this.stepTargets },
+      controls,
       step: last ? { index: steps.length - 1, call: last.call } : null,
     };
   }

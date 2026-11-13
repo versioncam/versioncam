@@ -102,3 +102,63 @@ test("a recording keeps where each step's target was, beside the timeline", asyn
     await browser.close();
   }
 });
+
+/**
+ * A recording keeps what each step's control is called, and what the call
+ * gave it, so a guide can say "Type "Kranj" into **City**" rather than point.
+ *
+ * The name is the one the page gives the control, read the way a screen
+ * reader gets it: a `<label>`'s words for a field, a button's own text. A
+ * control with no name gets its role alone, which is what lets a guide say
+ * honestly that it cannot name it. And a password is never written down: the
+ * entry says a password was typed, and the file does not hold it.
+ */
+test("a recording keeps what each step's control is called, beside the timeline", async () => {
+  test.setTimeout(90_000);
+  const browser = await launchBrowser();
+  try {
+    const secret = "not-written-anywhere";
+    const signingIn = clip(
+      "controls",
+      { title: "Controls", viewport: { width: 1000, height: 700 }, seed: 3 },
+      async (s: RecordingSession) => {
+        await s.offCamera(installFixtureRoutes);
+        await s.open("/sign-in.html");
+        await s.typeInto(s.byLabel("Email"), "mira@example.com");
+        await s.typeInto(s.byLabel("Password"), secret);
+        await s.press("Tab");
+        await s.click(s.byRole("button", { name: "Sign in" }));
+        await s.click(s.byTestId("more"));
+        await s.hold(200);
+      },
+    );
+    const { timeline, dir } = await runClip(browser, testConfig(), signingIn);
+    const raw = readFileSync(`${dir}/controls.json`, "utf8");
+    const controls = JSON.parse(raw) as Record<string, unknown>;
+
+    const calls = timeline.steps?.map((step) => step.call) ?? [];
+    expect(calls).toEqual([
+      "offCamera",
+      "open",
+      "typeInto",
+      "typeInto",
+      "press",
+      "click",
+      "click",
+      "hold",
+    ]);
+    // By the step's index, and only the steps that have something to say:
+    // not `offCamera`, not `hold`.
+    expect(controls).toEqual({
+      "1": { path: "/sign-in.html" },
+      "2": { role: "textbox", name: "Email", text: "mira@example.com" },
+      "3": { role: "textbox", name: "Password", password: true },
+      "4": { key: "Tab" },
+      "5": { role: "button", name: "Sign in" },
+      "6": { role: "button" },
+    });
+    expect(raw).not.toContain(secret);
+  } finally {
+    await browser.close();
+  }
+});
