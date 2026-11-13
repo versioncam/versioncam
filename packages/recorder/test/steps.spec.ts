@@ -246,3 +246,49 @@ test("with capture.controls off, nothing is read and the frames are the same", a
     await browser.close();
   }
 });
+
+/**
+ * What the clip's author says for a guide lands beside the timeline with the
+ * rest: a description given with Playwright's `.describe()` for a control the
+ * page gives no name, and `offCamera`'s words for work the film cannot show.
+ * Neither costs the recording a frame: the off-camera step was already a step.
+ */
+test("a recording keeps the author's description and off-camera words", async () => {
+  test.setTimeout(90_000);
+  const browser = await launchBrowser();
+  try {
+    const described = clip(
+      "described",
+      { title: "Described", viewport: { width: 1000, height: 700 }, seed: 3 },
+      async (s: RecordingSession) => {
+        await s.offCamera(installFixtureRoutes);
+        await s.open("/sign-in.html");
+        await s.click(s.byTestId("more").describe("the more button"));
+        await s.offCamera(async () => undefined, {
+          guide: "Approve the sign-in on your phone.",
+        });
+        await s.hold(200);
+      },
+    );
+    const { timeline, dir } = await runClip(browser, testConfig(), described);
+    expect(timeline.steps?.map((step) => step.call)).toEqual([
+      "offCamera",
+      "open",
+      "click",
+      "offCamera",
+      "hold",
+    ]);
+    const controls = JSON.parse(
+      readFileSync(join(dir, "controls.json"), "utf8"),
+    ) as Record<string, unknown>;
+    expect(controls["2"]).toEqual({
+      role: "button",
+      described: "the more button",
+    });
+    expect(controls["3"]).toEqual({
+      guide: "Approve the sign-in on your phone.",
+    });
+  } finally {
+    await browser.close();
+  }
+});

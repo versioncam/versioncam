@@ -71,8 +71,14 @@ export const CONTROLS_FILE = "controls.json";
  *   prints this one; the accessible name is the fallback for a control that
  *   shows no words, an icon button say. Both are kept, so a later guide can
  *   tell which of them changed.
+ * - `described` is the author's own name for the control, given in the clip
+ *   with Playwright's `locator.describe()`: for a control the page names
+ *   badly or not at all, a code editor say. A guide prints it when the
+ *   screen shows no words, before the accessible name.
  * - `text` is what `typeInto` and `type` typed, `key` what `press` pressed,
  *   `path` what `open` opened, `files` the names a `fileWindow` listed.
+ * - `guide` is what `offCamera(fn, { guide })` said a reader does while the
+ *   recording looks away, as the author wrote it.
  * - `secret` marks typing that went into a password field, or a field for a
  *   code, a key or a token, whose `text` is never written: a clip types a
  *   secret from the environment, and this file sits beside recordings that
@@ -84,10 +90,12 @@ export type StepControl = {
   role?: string;
   name?: string;
   label?: string;
+  described?: string;
   text?: string;
   key?: string;
   path?: string;
   files?: string[];
+  guide?: string;
   secret?: true;
 };
 

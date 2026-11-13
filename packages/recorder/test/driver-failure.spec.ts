@@ -113,6 +113,39 @@ test("a missing locator fails by name, with the step and the moment", async () =
 });
 
 /**
+ * A locator the clip described with `.describe()` prints as its description
+ * alone in Playwright, which is the right name for a guide and the wrong one
+ * for a failure: whoever fixes the clip needs the selector that matched
+ * nothing. The message gives both.
+ */
+test("a failure names a described locator by its selector as well", async () => {
+  test.setTimeout(60_000);
+  const browser = await launchBrowser();
+  try {
+    const failing = clip(
+      "missing-described",
+      { title: "Missing", viewport: { width: 1000, height: 700 }, seed: 1 },
+      async (s: RecordingSession) => {
+        await s.offCamera(installFixtureRoutes);
+        await s.open("/buttons.html");
+        await s.click(
+          s.byTestId("no-such-control").describe("the gone button"),
+        );
+      },
+    );
+    const error = await runClip(browser, testConfig(), failing).then(
+      () => null,
+      (e: Error) => e,
+    );
+    expect(error?.message).toContain(
+      `Nothing matched getByTestId('no-such-control'), described as "the gone button"`,
+    );
+  } finally {
+    await browser.close();
+  }
+});
+
+/**
  * The other locator failure, which used to be reported as this one.
  *
  * A pilot's `byText("Nairobi")` matched a table cell and a status line, and

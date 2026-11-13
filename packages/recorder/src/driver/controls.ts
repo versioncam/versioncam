@@ -320,6 +320,14 @@ export function argumentsSaid(
       return typeof first === "string" ? { key: first } : null;
     case "open":
       return typeof first === "string" ? { path: first } : null;
+    case "offCamera": {
+      // The author's words for what a reader does while the recording looks
+      // away: a paste, a sign-in done by a hook. Kept as written.
+      const words = (second as { guide?: unknown } | undefined)?.guide;
+      return typeof words === "string" && words.trim() !== ""
+        ? { guide: words.trim() }
+        : null;
+    }
     case "fileWindow": {
       if (!Array.isArray(first)) return null;
       const files = first
@@ -413,4 +421,28 @@ export async function typingIsSecret(page: Page): Promise<boolean> {
     // Could not tell, so the text is not written.
     return true;
   }
+}
+
+/**
+ * A locator as a failure message prints it: the selector, and the author's
+ * description after it when the clip gave one with `.describe()`.
+ *
+ * Playwright's own `toString()` prints a described locator as its
+ * description alone ("the left editor"), which is what a guide wants and
+ * the wrong thing for a failure: the person fixing the clip needs the
+ * selector that matched nothing. The selector is Playwright's private
+ * `_selector`, with the description taken off its end; the recorder pins
+ * Playwright's version, and where that field is missing the description
+ * still says which control it was.
+ */
+export function locatorText(locator: Locator): string {
+  const described = locator.description();
+  if (!described) return locator.toString();
+  const raw = (locator as unknown as { _selector?: unknown })._selector;
+  const bare =
+    typeof raw === "string"
+      ? raw.replace(/ >> internal:describe=(?:"(?:[^"\\]|\\.)*")$/, "")
+      : null;
+  if (!bare || bare === raw) return `"${described}"`;
+  return `${locator.page().locator(bare).toString()}, described as "${described}"`;
 }

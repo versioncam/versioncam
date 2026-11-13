@@ -99,6 +99,12 @@ describe("argumentsSaid", () => {
         [{ name: "report.pdf" }, { name: "photo.png" }],
       ]),
     ).toEqual({ files: ["report.pdf", "photo.png"] });
+    expect(
+      argumentsSaid("offCamera", [
+        async () => undefined,
+        { guide: " Paste your JSON into the left editor. " },
+      ]),
+    ).toEqual({ guide: "Paste your JSON into the left editor." });
   });
 
   it("keeps nothing for the other calls, or for arguments it cannot read", () => {
@@ -107,5 +113,10 @@ describe("argumentsSaid", () => {
     expect(argumentsSaid("camera.zoom", [{}, 1.5])).toBeNull();
     expect(argumentsSaid("press", [undefined])).toBeNull();
     expect(argumentsSaid("fileWindow", ["not a list"])).toBeNull();
+    // Setup off camera says nothing to a reader.
+    expect(argumentsSaid("offCamera", [async () => undefined])).toBeNull();
+    expect(
+      argumentsSaid("offCamera", [async () => undefined, { guide: "  " }]),
+    ).toBeNull();
   });
 });

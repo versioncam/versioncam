@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DSL_FILE } from "../src/cli/commands/dsl.js";
+import { argumentsSaid } from "../src/driver/controls.js";
 import { launchBrowser } from "../src/driver/launch.js";
 import { RecordingSession } from "../src/driver/session.js";
 import { testConfig } from "./support.js";
@@ -135,4 +136,26 @@ test("every documented method is really callable", () => {
       `\`${name}\` is callable or readable`,
     ).toBe("function");
   }
+});
+
+/**
+ * `offCamera`'s options are read by the step proxy from the call's
+ * arguments, not by the method, so nothing would notice if the reference and
+ * the code that reads them drifted apart. This ties the table to that code.
+ */
+test("the options documented for offCamera are the ones a recording keeps", () => {
+  const reference = readFileSync(DSL_FILE, "utf8");
+  const section = reference.slice(
+    reference.indexOf("### `offCamera("),
+    reference.indexOf("\n## ", reference.indexOf("### `offCamera(")),
+  );
+  expect(section).toContain("### `offCamera(fn, options?)`");
+  const documented = [...section.matchAll(/^\| `([a-zA-Z]+)` \|/gm)].map(
+    (m) => m[1],
+  );
+  const kept = argumentsSaid("offCamera", [
+    async () => undefined,
+    Object.fromEntries(documented.map((name) => [name, "words"])),
+  ]);
+  expect(Object.keys(kept ?? {}).sort()).toEqual([...documented].sort());
 });

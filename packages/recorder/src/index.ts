@@ -30,6 +30,7 @@ export type {
   DragOptions,
   FileWindow,
   Modifier,
+  OffCameraOptions,
   RecordingSession,
   ScrollOptions,
   ScrollWhere,

@@ -31,7 +31,12 @@ import type { RecordingTiming } from "../core/timing.js";
 import { TICK_MS, isNavigationError, settlePage, withinMs } from "./settle.js";
 import type { SettleOptions, SettleReport } from "./settle.js";
 import { FRAME_PROBE, SYNC_TRANSITIONS } from "./page-hooks.js";
-import { argumentsSaid, readControl, typingIsSecret } from "./controls.js";
+import {
+  argumentsSaid,
+  locatorText,
+  readControl,
+  typingIsSecret,
+} from "./controls.js";
 import type { Controls, StepControl } from "./reports.js";
 import { drawFileWindow, fileRows } from "./file-window.js";
 import type { FileWindowOptions, StagedFile } from "./file-window.js";
@@ -86,6 +91,12 @@ export type ScrollWhere =
   | { into: Locator; block?: "start" | "center" | "end" };
 
 export type ScrollOptions = { duration?: number; axis?: "y" | "x" };
+
+/**
+ * `offCamera`'s options. `guide` is the sentence a written guide prints for
+ * this step, for work a reader does that the recording cannot show.
+ */
+export type OffCameraOptions = { guide?: string };
 
 /** Keys held through a click or a stroke. */
 export type Modifier = "Shift" | "Alt" | "Meta" | "Control";
@@ -523,8 +534,17 @@ export class RecordingSession {
    *
    * The page's clock does not move either, however long `fn` takes: time the
    * app needs to finish what `fn` started is what the next `settle()` is for.
+   *
+   * `options.guide` is what a reader does here, in the author's words, for
+   * work the film cannot show: "Paste your JSON into the left editor." The
+   * step proxy keeps it from the call's arguments for `controls.json`, as it
+   * keeps typed text, so it costs the recording nothing.
    */
-  async offCamera<T>(fn: (page: Page) => Promise<T>): Promise<T> {
+  async offCamera<T>(
+    fn: (page: Page) => Promise<T>,
+    options: OffCameraOptions = {},
+  ): Promise<T> {
+    void options;
     return fn(this.page);
   }
 
@@ -1050,7 +1070,7 @@ export class RecordingSession {
     try {
       if (!element || (ask.kind === "into" && !into)) {
         throw new Error(
-          `scroll: ${target === "page" ? "the page" : target.toString()} left the page as the scroll began.`,
+          `scroll: ${target === "page" ? "the page" : locatorText(target)} left the page as the scroll began.`,
         );
       }
       const geometry = await element.evaluate(measureScroll, {
@@ -1059,7 +1079,7 @@ export class RecordingSession {
         block: ask.kind === "into" ? ask.block : "center",
       });
       if (geometry.max <= 0) {
-        const name = target === "page" ? "The page" : target.toString();
+        const name = target === "page" ? "The page" : locatorText(target);
         throw new Error(
           `${name} does not scroll ${axis === "y" ? "vertically" : "horizontally"}: ` +
             "everything in it fits. The element that scrolls is usually one inside " +
@@ -1368,7 +1388,7 @@ export class RecordingSession {
     const box = await locator.boundingBox();
     if (!box) {
       throw new Error(
-        `Matched ${locator.toString()} but it has no box (zero-sized or detached).`,
+        `Matched ${locatorText(locator)} but it has no box (zero-sized or detached).`,
       );
     }
     const rect = { x: box.x, y: box.y, w: box.width, h: box.height };
@@ -1387,10 +1407,15 @@ export class RecordingSession {
       // `capture.controls: false` skips it, and the page is asked nothing.
       if (this.options.capture.controls !== false) {
         const control = await readControl(locator);
-        if (control) {
+        // The author's own name for a control the page leaves unnamed,
+        // given in the clip with `.describe()`. Playwright keeps it on the
+        // locator, so this asks the page nothing.
+        const described = locator.description();
+        if (control || described) {
           this.stepControls[index] = {
             ...this.stepControls[index],
             ...control,
+            ...(described ? { described } : {}),
           };
         }
       }
@@ -1490,13 +1515,13 @@ export class RecordingSession {
     const count = await locator.count().catch(() => 0);
     if (count > 1) {
       return (
-        `Matched ${count} elements with ${locator.toString()} ${when}. ` +
+        `Matched ${count} elements with ${locatorText(locator)} ${when}. ` +
         "A locator has to resolve to one. A name matches any part of the text, " +
         "so give `byRole` more of it or `{ exact: true }`, or use a test id."
       );
     }
     return (
-      `Nothing matched ${locator.toString()} within ${timeoutMs}ms ${when}. ` +
+      `Nothing matched ${locatorText(locator)} within ${timeoutMs}ms ${when}. ` +
       "The clip expected it to be on screen by this point."
     );
   }
@@ -1846,17 +1871,19 @@ export class RecordingSession {
     for (const index of indices) {
       // The control first, then what the call said, whatever order the two
       // were learned in: the file is read by people as well.
-      const { role, name, label, text, key, path, files } =
+      const { role, name, label, described, text, key, path, files, guide } =
         this.stepControls[index];
       const secret = this.secretSteps.has(index);
       const entry: StepControl = {
         role,
         name,
         label,
+        described,
         text: secret ? undefined : text,
         key,
         path,
         files,
+        guide,
       };
       if (secret) entry.secret = true;
       // The fields a step does not have stay undefined, which JSON leaves out.

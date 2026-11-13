@@ -55,6 +55,13 @@ locator most likely to match twice.
 The escape hatch. A CSS selector is a claim about markup, which is the thing
 most likely to change.
 
+Every locator is a Playwright `Locator`, so a control the page gives no name
+can be named in the clip with Playwright's `.describe()`:
+`s.css(".monaco-editor >> nth=0").describe("the left editor")`. Then
+`versioncam guide` says "Click the left editor." instead of pointing at the
+picture. Words the control shows on the screen still come first, and a
+failure still prints the selector.
+
 ## Time
 
 ### `hold(ms)`
@@ -83,13 +90,17 @@ reaches `timeoutMs` warns and carries on, so the clip still records, and
 | `yieldMs` | the config's, `20` | Real time yielded per tick, so the network and the renderer can work. |
 | `hook` | the config's `settle.ready` | `() => Promise<boolean>`, one more condition, for this wait only. |
 
-### `offCamera(fn)`
+### `offCamera(fn, options?)`
 
 Run raw Playwright with nothing captured and no time spent: mocking an API,
 seeding data, priming a conversation. `fn` gets the Playwright `Page`, which
 is also `s.page`, and `offCamera` returns what `fn` returns. The page's clock
 does not move either. If the app needs time to finish something after `fn`,
 a `settle` gives it that time.
+
+| Option | Default | What it does |
+|---|---|---|
+| `guide` | none | What a reader does here, in your words, when `fn` does something a person would do that the film can't show: `{ guide: "Paste your JSON into the left editor." }`. `versioncam guide` prints it as a step of its own. Without it, off-camera work is setup and the guide leaves it out. |
 
 ## Navigation
 
