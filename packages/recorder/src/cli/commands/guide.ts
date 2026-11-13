@@ -122,6 +122,7 @@ export async function guide(argv: string[]): Promise<number> {
       w: area.w / canvas.width,
       h: area.h / canvas.height,
     },
+    filmSize: canvas,
     beatFrame: (label) => {
       const beat = frameAtMark(timeline, label, config.motion.crossfadeFrames);
       return "error" in beat ? 0 : beat.frame;

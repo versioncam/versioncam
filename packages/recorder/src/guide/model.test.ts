@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyTimeline } from "../core/timeline.js";
 import type { Timeline } from "../core/timeline.js";
-import { buildGuide, throughCamera } from "./model.js";
+import { buildGuide, outline, throughCamera } from "./model.js";
 
 /**
  * A timeline shaped like the example's create-a-shipment clip: open, a
@@ -185,5 +185,19 @@ describe("throughCamera", () => {
         { x: 0, y: 0, w: 640, h: 400 },
       ),
     ).toBeNull();
+  });
+});
+
+describe("outline", () => {
+  it("puts each beat after the step that led to it", () => {
+    const timeline = shipment();
+    // A beat between the second and the third step, as a dialog would be.
+    timeline.marks.splice(1, 0, { frame: 200, label: "destination set" });
+    const guide = buildGuide(timeline, targets, controls);
+    expect(
+      outline(guide).map((item) =>
+        item.kind === "step" ? item.step.n : item.beat.label,
+      ),
+    ).toEqual([1, 2, "destination set", 3, "shipment created"]);
   });
 });

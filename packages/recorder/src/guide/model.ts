@@ -25,6 +25,8 @@ export type Guide = {
   duration: number;
   /** The film's frame rate, so a page can stop on a given frame. */
   fps: number;
+  /** The film's size in pixels, so a page can lay it out before it loads. */
+  film?: { width: number; height: number };
   /** The page the clip starts on, said above the steps rather than as one. */
   start?: { path: string };
   steps: GuideStep[];
@@ -91,6 +93,8 @@ export type GuideOptions = {
    * not given.
    */
   beatFrame?: (label: string) => number;
+  /** The film's size in pixels. */
+  filmSize?: { width: number; height: number };
 };
 
 /** A step that presses the pointer but has no target box: a box around the press. */
@@ -220,6 +224,7 @@ export function buildGuide(
     appCommit: timeline.meta.appCommit,
     duration: timeline.durationFrames / fps,
     fps,
+    ...(options.filmSize ? { film: options.filmSize } : {}),
     ...(start ? { start } : {}),
     steps,
     beats,
@@ -252,4 +257,33 @@ export function throughCamera(box: Rect, camera: Rect): Rect | null {
     w: (x1 - x0) / camera.w,
     h: (y1 - y0) / camera.h,
   };
+}
+
+export type OutlineItem =
+  { kind: "step"; step: GuideStep } | { kind: "beat"; beat: GuideBeat };
+
+/**
+ * The steps and the beats in the order they happen: each beat after the
+ * step that led to it. A dialog that opens after the first of two clicks is
+ * read between them, not after both.
+ */
+export function outline(guide: Guide): OutlineItem[] {
+  const items: OutlineItem[] = [];
+  const beats = [...guide.beats].sort((a, b) => a.t - b.t);
+  let b = 0;
+  guide.steps.forEach((step, i) => {
+    // Beats before the first step, which a clip rarely has.
+    if (i === 0) {
+      for (; b < beats.length && beats[b].t < step.t; b += 1) {
+        items.push({ kind: "beat", beat: beats[b] });
+      }
+    }
+    items.push({ kind: "step", step });
+    const next = guide.steps[i + 1];
+    for (; b < beats.length && (!next || beats[b].t < next.t); b += 1) {
+      items.push({ kind: "beat", beat: beats[b] });
+    }
+  });
+  for (; b < beats.length; b += 1) items.push({ kind: "beat", beat: beats[b] });
+  return items;
 }

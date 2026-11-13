@@ -1,4 +1,5 @@
-import type { Guide } from "./model.js";
+import { outline } from "./model.js";
+import type { Guide, GuideBeat, GuideStep } from "./model.js";
 
 /**
  * The guide as one HTML page: the film, the steps beside it, and Try it, a
@@ -65,9 +66,7 @@ function scriptJson(value: unknown): string {
 }
 
 export function guidePage(guide: Guide, sources: PageSources): string {
-  const steps = guide.steps
-    .map(
-      (step) => `
+  const stepItem = (step: GuideStep) => `
       <li class="step" data-n="${step.n}">
         <button class="step-head" type="button" data-t="${step.t}">
           <span class="num">${step.n}</span>
@@ -79,18 +78,21 @@ export function guidePage(guide: Guide, sources: PageSources): string {
             ? `<img class="crop" src="${escapeHtml(sources.picture(step.crop))}" alt="Step ${step.n}" loading="lazy">`
             : ""
         }
-      </li>`,
-    )
-    .join("");
-  const beats = guide.beats
-    .map(
-      (beat) => `
-      <figure class="beat">
-        <figcaption>Then: ${escapeHtml(beat.label)}.</figcaption>
+      </li>`;
+  const beatItem = (beat: GuideBeat) => `
+      <li class="beat">
+        <p class="beat-label">Then: ${escapeHtml(beat.label)}.</p>
         <img src="${escapeHtml(sources.picture(beat.image))}" alt="${escapeHtml(beat.label)}" loading="lazy">
-      </figure>`,
+      </li>`;
+  const items = outline(guide)
+    .map((item) =>
+      item.kind === "step" ? stepItem(item.step) : beatItem(item.beat),
     )
     .join("");
+  // The film's own size, so the page holds its place before it loads.
+  const size = guide.film
+    ? ` width="${guide.film.width}" height="${guide.film.height}"`
+    : "";
   const start = guide.start
     ? `<p class="start">Open the app at <code>${escapeHtml(guide.start.path)}</code>.</p>`
     : "";
@@ -144,8 +146,14 @@ h1 { font-size: 26px; line-height: 1.2; margin: 0 0 4px; }
   padding: 5px 14px; border-radius: 6px; cursor: pointer;
 }
 .modes button[aria-pressed="true"] { background: var(--card); color: var(--fg); font-weight: 600; }
-.stage { position: relative; border-radius: 10px; overflow: hidden; background: #000; line-height: 0; }
-.stage video { width: 100%; height: auto; display: block; }
+/* The stage is as big as the film and no bigger, so a mark placed in
+   fractions of the stage lands on the film. A tall film (a phone clip) is
+   kept within the window's height, and the stage shrinks with it. */
+.stage {
+  position: relative; width: fit-content; max-width: 100%; margin: 0 auto;
+  border-radius: 10px; overflow: hidden; background: #000; line-height: 0;
+}
+.stage video { display: block; width: auto; height: auto; max-width: 100%; max-height: calc(100vh - 150px); }
 .mark {
   position: absolute; display: none; border: 3px solid var(--accent); border-radius: 8px;
   box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85); cursor: pointer; padding: 0; background: transparent;
@@ -192,8 +200,8 @@ ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .step.current .num { background: var(--accent); border-color: var(--accent); color: #fff; }
 .note { margin: 4px 0 0 34px; color: var(--muted); font-size: 14px; }
 .crop { display: block; width: 100%; height: auto; margin-top: 10px; border-radius: 6px; border: 1px solid var(--line); }
-.beat { margin: 16px 0 0; }
-.beat figcaption { font-weight: 600; margin-bottom: 8px; }
+.beat { padding: 2px 0; }
+.beat-label { font-weight: 600; margin: 0 0 8px; }
 .beat img { display: block; width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--line); }
 </style>
 </head>
@@ -208,7 +216,7 @@ ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
         <button type="button" id="try" aria-pressed="false"${pressing === 0 ? " disabled" : ""}>Try it</button>
       </div>
       <div class="stage" id="stage">
-        <video id="film" controls muted playsinline preload="auto">
+        <video id="film"${size} controls muted playsinline preload="auto">
           <source src="${escapeHtml(sources.film)}" type="video/mp4">
           ${sources.webm ? `<source src="${escapeHtml(sources.webm)}" type="video/webm">` : ""}
         </video>
@@ -228,9 +236,8 @@ ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
     <div class="steps-col">
       <h2>Steps</h2>
       ${start}
-      <ol id="steps">${steps}
+      <ol id="steps">${items}
       </ol>
-      ${beats}
     </div>
   </div>
 </main>

@@ -1,3 +1,4 @@
+import { outline } from "./model.js";
 import type { Guide } from "./model.js";
 
 /**
@@ -9,19 +10,22 @@ import type { Guide } from "./model.js";
 export function guideMarkdown(guide: Guide): string {
   const lines: string[] = [`# ${guide.title}`, ""];
   if (guide.start) lines.push(`Open the app at \`${guide.start.path}\`.`, "");
-  for (const step of guide.steps) {
-    lines.push(`${step.n}. ${step.sentence}`);
-    if (step.note) lines.push("", `   ${step.note}`);
-    if (step.crop) lines.push("", `   ![Step ${step.n}](${step.crop})`);
-    lines.push("");
-  }
-  for (const beat of guide.beats) {
-    lines.push(
-      `Then: ${beat.label}.`,
-      "",
-      `![${beat.label}](${beat.image})`,
-      "",
-    );
+  for (const item of outline(guide)) {
+    if (item.kind === "step") {
+      const { step } = item;
+      lines.push(`${step.n}. ${step.sentence}`);
+      if (step.note) lines.push("", `   ${step.note}`);
+      if (step.crop) lines.push("", `   ![Step ${step.n}](${step.crop})`);
+      lines.push("");
+    } else {
+      const { beat } = item;
+      lines.push(
+        `Then: ${beat.label}.`,
+        "",
+        `![${beat.label}](${beat.image})`,
+        "",
+      );
+    }
   }
   return `${lines.join("\n").trimEnd()}\n`;
 }
