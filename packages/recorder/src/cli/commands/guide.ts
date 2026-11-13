@@ -149,7 +149,6 @@ export async function guide(argv: string[]): Promise<number> {
         return { state: join(dir, "states", state), box: step.box as Rect };
       }),
       timeline.viewport,
-      config.theme.accent,
     );
     withCrops.forEach((step, i) => {
       writeFileSync(join(out, step.crop as string), crops[i].png);

@@ -12,7 +12,7 @@ import type { Rect } from "../core/timeline.js";
  * maybe the camera's zoom, maybe a crossfade, and a guide's picture should be
  * the page as the reader will see it. The crop is drawn in a browser because
  * the recorder already has one, and a browser places an image at a fraction
- * of a pixel and draws a round ring without a new dependency.
+ * of a pixel and draws the ring without a new dependency.
  */
 
 /** The smallest crop, in CSS pixels: enough page around a control to find it. */
@@ -66,7 +66,6 @@ export async function cropSteps(
   browser: Browser,
   jobs: CropJob[],
   viewport: { width: number; height: number },
-  accent: string,
 ): Promise<{ png: Buffer; look: string }[]> {
   if (jobs.length === 0) return [];
   const first = readFileSync(jobs[0].state);
@@ -84,8 +83,9 @@ export async function cropSteps(
       const crop = cropAround(job.box, viewport);
       await page.setViewportSize({ width: crop.w, height: crop.h });
       const data = readFileSync(job.state).toString("base64");
-      // The ring sits a few pixels outside the control, in the app's accent,
-      // with a light edge so it reads on a dark page as well as a light one.
+      // The ring sits a few pixels outside the control: a white band between
+      // two dark hairlines, square like the guide around it, so it reads on
+      // a light app and a dark one alike.
       const ring = {
         x: job.box.x - crop.x - 6,
         y: job.box.y - crop.y - 6,
@@ -95,7 +95,7 @@ export async function cropSteps(
       await page.setContent(
         `<!doctype html><html><body style="margin:0;overflow:hidden">
 <img src="data:image/png;base64,${data}" style="position:absolute;left:${-crop.x}px;top:${-crop.y}px;width:${viewport.width}px;height:${viewport.height}px">
-<div id="ring" style="display:none;position:absolute;left:${ring.x}px;top:${ring.y}px;width:${ring.w}px;height:${ring.h}px;box-sizing:border-box;border:3px solid ${accent};border-radius:8px;box-shadow:0 0 0 2px rgba(255,255,255,0.9)"></div>
+<div id="ring" style="display:none;position:absolute;left:${ring.x}px;top:${ring.y}px;width:${ring.w}px;height:${ring.h}px;box-sizing:border-box;border:3px solid #fff;outline:1.5px solid rgba(0,0,0,0.8);box-shadow:inset 0 0 0 1.5px rgba(0,0,0,0.8)"></div>
 </body></html>`,
       );
       await page
