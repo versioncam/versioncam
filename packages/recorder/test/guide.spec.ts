@@ -168,6 +168,86 @@ test("Try it stops at every step, and a key's own key goes on", async ({
   });
 });
 
+// Going on and at once on again plays the film and pauses it before the
+// play has started, and the browser rejects that play. Nothing breaks, but an
+// uncaught rejection is an error in every console the guide is embedded in.
+// A film that is ready starts at once, so the play has to begin while the
+// film is still seeking to a stop: four presses in one task go on, jump to
+// the next stop, go on from it mid-seek, and jump again.
+test("a double press in Try it leaves no error behind", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  await page.goto(`${origin}/`);
+  await page.getByRole("button", { name: "Try it", exact: true }).click();
+  await expect(page.locator("#progress")).toHaveText("Step 1 of 4");
+  await page.evaluate(() => {
+    for (let i = 0; i < 4; i += 1) {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+    }
+  });
+  await expect(page.locator("#progress")).toHaveText("Step 3 of 4");
+  // A moment for a rejection to surface.
+  await page.waitForTimeout(500);
+  expect(errors).toEqual([]);
+});
+
+// With reduced motion asked for, Try it goes from stop to stop as still
+// frames: each control marked, and the frame after a step shows what it did.
+// The film itself never plays.
+test("with reduced motion, Try it goes from still to still", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => {
+    const seen = { played: false };
+    (window as unknown as { __seen: typeof seen }).__seen = seen;
+    const watch = () => {
+      const film = document.getElementById("film") as HTMLVideoElement | null;
+      if (film && !film.paused) seen.played = true;
+      requestAnimationFrame(watch);
+    };
+    requestAnimationFrame(watch);
+  });
+  await page.goto(`${origin}/`);
+  const guide = JSON.parse(
+    (await page.locator("#guide").textContent()) ?? "{}",
+  ) as { fps: number; steps: { t: number; press?: number }[] };
+  const stopAt = (step: { t: number; press?: number }) =>
+    Math.max(
+      0,
+      Math.floor((step.press ?? step.t) * guide.fps + 1e-6) / guide.fps -
+        1 / guide.fps,
+    );
+  const time = () =>
+    page.locator("#film").evaluate((v: HTMLVideoElement) => v.currentTime);
+
+  await page.getByRole("button", { name: "Try it", exact: true }).click();
+  const mark = page.getByRole("button", { name: "Press this" });
+  const next = page.getByRole("button", { name: "Next", exact: true });
+  for (const [i, go] of ["mark", "Tab", "next", "mark"].entries()) {
+    await expect(page.locator("#progress")).toHaveText(`Step ${i + 1} of 4`);
+    expect(await time()).toBeCloseTo(stopAt(guide.steps[i]), 3);
+    if (go === "mark") await mark.click();
+    else if (go === "next") await next.click();
+    else await page.keyboard.press(go);
+  }
+  await expect(page.locator("#progress")).toHaveText("Done");
+  await expect(
+    page.getByRole("button", { name: "Try it again" }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { __seen: { played: boolean } }).__seen.played,
+    ),
+  ).toBe(false);
+});
+
 for (const width of [375, 1440]) {
   test(`the page is as tall before its pictures load as after, at ${width} pixels`, async ({
     page,

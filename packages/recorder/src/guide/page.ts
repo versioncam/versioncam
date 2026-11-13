@@ -457,6 +457,19 @@ ol > li { border-bottom: 1px solid var(--line); padding: 16px 0 18px; }
   let waiting = null; // the stop the film is paused at
   let resumeWhenSeen = false;
 
+  // The film's play() promise is rejected when a pause comes before the play
+  // has started, which a quick second press does while the film is still
+  // seeking to a stop. That is the pause winning, as it should; anything
+  // else a browser refuses still shows.
+  function play() {
+    const started = film.play();
+    if (started) {
+      started.catch((error) => {
+        if (!error || error.name !== "AbortError") throw error;
+      });
+    }
+  }
+
   function current(t) {
     let n = 0;
     for (const step of guide.steps) if (step.t <= t + 0.001) n = step.n;
@@ -575,7 +588,26 @@ ol > li { border-bottom: 1px solid var(--line); padding: 16px 0 18px; }
       hint.hidden = true;
       nextButton.disabled = true;
     }
-    film.play();
+    // With reduced motion asked for, the film does not play between stops:
+    // it goes from still to still. The next stop's frame, just before the
+    // next step acts, shows what this one did; after the last, the film's
+    // last frame does.
+    if (still.matches) {
+      if (stops[next]) {
+        wait(stops[next]);
+      } else {
+        film.currentTime = Math.max(0, guide.duration - 0.5 / FPS);
+        finish();
+      }
+      return;
+    }
+    play();
+  }
+
+  // The end of Try it: a plate over the last frame, and the two ways on.
+  function finish() {
+    end.style.display = "flex";
+    $("again-try").focus({ preventScroll: true });
   }
 
   // Next is always there. At a stop it goes on; while the film plays
@@ -606,7 +638,10 @@ ol > li { border-bottom: 1px solid var(--line); padding: 16px 0 18px; }
     hint.hidden = true;
     nextButton.disabled = false;
     showSegments();
-    if (to === "try") film.play();
+    if (to !== "try") return;
+    // Still to still under reduced motion: straight to the first stop.
+    if (still.matches && stops[0]) wait(stops[0]);
+    else play();
   }
 
   watchButton.addEventListener("click", () => setMode("watch"));
@@ -634,16 +669,14 @@ ol > li { border-bottom: 1px solid var(--line); padding: 16px 0 18px; }
       if (!film.paused) { resumeWhenSeen = true; film.pause(); }
     } else if (resumeWhenSeen) {
       resumeWhenSeen = false;
-      if (!waiting) film.play();
+      if (!waiting) play();
     }
   });
   film.addEventListener("ended", () => {
-    if (mode !== "try") return;
-    end.style.display = "flex";
-    $("again-try").focus({ preventScroll: true });
+    if (mode === "try") finish();
   });
   $("again-try").addEventListener("click", () => setMode("try"));
-  $("again-watch").addEventListener("click", () => { setMode("watch"); film.play(); });
+  $("again-watch").addEventListener("click", () => { setMode("watch"); play(); });
   for (const li of items) {
     li.querySelector(".step-head").addEventListener("click", () => {
       const step = guide.steps.find((s) => s.n === Number(li.dataset.n));
