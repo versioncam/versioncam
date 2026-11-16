@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Presentation, ResolvedConfig } from "../config.js";
+import { HARD_CAPS } from "../publish/protocol.js";
 import type { PublishedRenderConfig } from "../publish/protocol.js";
 import { outputSize } from "../config.js";
 import type { Timeline } from "../core/timeline.js";
@@ -98,6 +99,79 @@ export function readTrack(dir: string, render: TrackRender): Guide | null {
       return "error" in beat ? 0 : beat.frame;
     },
   });
+}
+
+/** Which of version.cam's limits a track breaks, and what to change. */
+export type TrackOverLimit = {
+  /** What is over, by how much: "step 4's sentence is 2,350 characters, …". */
+  reason: string;
+  /** What the clip's author can change, as a sentence. */
+  fix: string;
+};
+
+/**
+ * The first of version.cam's limits on a step track (`HARD_CAPS`) that
+ * this one breaks, or null when it breaks none. `track` is the track as a
+ * publish sends it.
+ */
+export function trackOverLimit(track: Guide): TrackOverLimit | null {
+  const n = (value: number) => value.toLocaleString("en-US");
+  const over = (what: string, size: number, unit: string, cap: number) =>
+    `${what} ${n(size)} ${unit}, ${n(size - cap)} over version.cam's limit of ${n(cap)}`;
+  if (track.steps.length > HARD_CAPS.guideSteps) {
+    return {
+      reason: over(
+        "the clip has",
+        track.steps.length,
+        "steps",
+        HARD_CAPS.guideSteps,
+      ),
+      fix: "Split the clip in two.",
+    };
+  }
+  for (const step of track.steps) {
+    if (step.sentence.length > HARD_CAPS.guideTextChars) {
+      return {
+        reason: over(
+          `step ${step.n}'s sentence is`,
+          step.sentence.length,
+          "characters",
+          HARD_CAPS.guideTextChars,
+        ),
+        fix: `Shorten what the clip types or says at step ${step.n}.`,
+      };
+    }
+    if ((step.note ?? "").length > HARD_CAPS.guideTextChars) {
+      return {
+        reason: over(
+          `step ${step.n}'s note is`,
+          (step.note ?? "").length,
+          "characters",
+          HARD_CAPS.guideTextChars,
+        ),
+        fix: `Shorten the caption on screen at step ${step.n}.`,
+      };
+    }
+  }
+  const bytes = trackBytes(track).length;
+  if (bytes > HARD_CAPS.guideBytes) {
+    return {
+      reason: over("the steps take", bytes, "bytes", HARD_CAPS.guideBytes),
+      fix: "Split the clip in two.",
+    };
+  }
+  return null;
+}
+
+/**
+ * The track as a publish sends it, from the one `guide` writes: without
+ * each step's `look`, the pixel hash of a local picture.
+ */
+export function sentTrack(track: Guide): Guide {
+  return {
+    ...track,
+    steps: track.steps.map(({ look: _look, ...step }) => step),
+  };
 }
 
 /**

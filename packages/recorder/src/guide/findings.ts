@@ -2,6 +2,7 @@ import type { Timeline } from "../core/timeline.js";
 import type { Controls } from "../driver/reports.js";
 import type { Guide } from "./model.js";
 import { NEEDS_A_NAME, keyIntent, keyName, shownName } from "./sentences.js";
+import { sentTrack, trackOverLimit } from "./track.js";
 
 /**
  * Where a reader of a guide would get stuck, and what the clip's author can
@@ -20,19 +21,25 @@ export type Finding = {
    * `unnamed`: a step that points at the picture, because its control has
    * no name. `unsaid`: work off camera, after the first step, that the guide
    * says nothing about. `unexplained`: a key whose sentence does not say what
-   * it does, with no caption to say it either.
+   * it does, with no caption to say it either. `too-large`: a track over one
+   * of version.cam's limits, which a publish leaves out, sending the video
+   * without its steps.
    */
-  kind: "unnamed" | "unsaid" | "unexplained";
+  kind: "unnamed" | "unsaid" | "unexplained" | "too-large";
   /** Where in the guide, for printing in order: a step's number, or between two. */
   at: number;
   /** The line the command prints. */
   text: string;
 };
 
-/** The kinds a reader cannot get past, which `--strict` fails on. */
-export const STOPS_A_READER: ReadonlySet<Finding["kind"]> = new Set([
+/**
+ * The kinds `--strict` fails on: the two a reader cannot get past, and a
+ * track version.cam would never get.
+ */
+export const FAILS_STRICT: ReadonlySet<Finding["kind"]> = new Set([
   "unnamed",
   "unsaid",
+  "too-large",
 ]);
 
 export function findings(
@@ -42,6 +49,17 @@ export function findings(
 ): Finding[] {
   const out: Finding[] = [];
   const steps = guide.steps;
+
+  // Before anything a reader meets: a track over one of version.cam's
+  // limits never gets there, and a publish sends the video without it.
+  const over = trackOverLimit(sentTrack(guide));
+  if (over) {
+    out.push({
+      kind: "too-large",
+      at: 0,
+      text: `The steps can't go to version.cam, because ${over.reason}, so a publish sends the video without them. ${over.fix}`,
+    });
+  }
 
   for (const step of steps) {
     if (NEEDS_A_NAME.has(step.call) && !shownName(step.control ?? {})) {

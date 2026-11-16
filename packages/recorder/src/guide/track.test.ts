@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Guide } from "./model.js";
 import { playerPage } from "./player.js";
-import { trackBytes } from "./track.js";
+import { sentTrack, trackBytes, trackOverLimit } from "./track.js";
 
 /**
  * The step track of the example's first clip, as `versioncam publish` sends
@@ -68,5 +68,73 @@ describe("the step track both players read", () => {
       "2": "Type &quot;Reykjavík&quot; into <strong>Destination</strong>.",
       "3": "Click <strong>Create shipment</strong>.",
     });
+  });
+});
+
+/**
+ * version.cam's limits on a track. A publish checks them first and leaves a
+ * track over one out, sending the video without its steps; `guide --strict`
+ * says so before that.
+ */
+describe("version.cam's limits on a track", () => {
+  // Steps with nothing but what a step needs, so that the number of steps
+  // or one sentence is what breaks a limit, not the bytes.
+  const withSteps = (
+    count: number,
+    sentence: string,
+    note?: string,
+  ): Guide => ({
+    ...track,
+    steps: Array.from({ length: count }, (_, i) => ({
+      n: i + 1,
+      step: i,
+      call: "click",
+      sentence,
+      t: i / 10,
+      ...(note ? { note } : {}),
+    })),
+  });
+
+  it("are not broken by a track of an ordinary clip", () => {
+    expect(trackOverLimit(track)).toBeNull();
+  });
+
+  it("are 200 steps", () => {
+    expect(trackOverLimit(withSteps(200, "Click **A**."))).toBeNull();
+    expect(trackOverLimit(withSteps(201, "Click **A**."))).toEqual({
+      reason: "the clip has 201 steps, 1 over version.cam's limit of 200",
+      fix: "Split the clip in two.",
+    });
+  });
+
+  it("are 2,000 characters in a sentence or a note", () => {
+    expect(trackOverLimit(withSteps(1, "x".repeat(2000)))).toBeNull();
+    expect(trackOverLimit(withSteps(1, "x".repeat(2100)))).toEqual({
+      reason:
+        "step 1's sentence is 2,100 characters, 100 over version.cam's limit of 2,000",
+      fix: "Shorten what the clip types or says at step 1.",
+    });
+    expect(
+      trackOverLimit(withSteps(1, "Click **A**.", "y".repeat(2001))),
+    ).toEqual({
+      reason:
+        "step 1's note is 2,001 characters, 1 over version.cam's limit of 2,000",
+      fix: "Shorten the caption on screen at step 1.",
+    });
+  });
+
+  it("are 64 kB for the whole track as sent", () => {
+    const large = withSteps(60, "x".repeat(1500));
+    expect(trackOverLimit(large)?.reason).toMatch(
+      /^the steps take [\d,]+ bytes, [\d,]+ over version.cam's limit of 65,536$/,
+    );
+  });
+
+  it("are checked on the track as sent, without each picture's pixel hash", () => {
+    const local = {
+      ...track,
+      steps: track.steps.map((s) => ({ ...s, look: "0123456789abcdef" })),
+    };
+    expect(trackBytes(sentTrack(local)).equals(bytes)).toBe(true);
   });
 });

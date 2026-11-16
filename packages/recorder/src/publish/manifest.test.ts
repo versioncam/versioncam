@@ -264,6 +264,39 @@ describe("a recording's manifest", () => {
     );
   });
 
+  // A guide never stops a clip's video: a track over one of version.cam's
+  // limits is left out of the publish, which says why.
+  it("leaves out a step track over one of version.cam's limits, and says why", () => {
+    const dir = copyOfFixture();
+    const timelineFile = join(dir, "timeline.json");
+    const timeline = JSON.parse(readFileSync(timelineFile, "utf8")) as object;
+    writeFileSync(
+      timelineFile,
+      `${JSON.stringify({
+        ...timeline,
+        steps: [
+          { frame: 0, call: "open" },
+          { frame: 1, call: "offCamera" },
+        ],
+      })}\n`,
+    );
+    writeFileSync(
+      join(dir, "controls.json"),
+      `${JSON.stringify({ "0": { path: "/" }, "1": { guide: "p".repeat(2100) } })}\n`,
+    );
+    const read = readClip(
+      dir,
+      { id: "buttons", title: "" },
+      publishedRenderConfig(config()),
+    );
+    expect(read?.manifest.recording).not.toHaveProperty("guideHash");
+    expect(read?.files.guide).toBeNull();
+    expect(read?.manifest.check).toEqual({ status: "pass" });
+    expect(read?.stepsLeftOut).toBe(
+      "step 1's sentence is 2,100 characters, 100 over version.cam's limit of 2,000",
+    );
+  });
+
   it("leaves the scenes module out of the render config", () => {
     const withScenes = resolveConfig(
       { baseUrl: "http://fixture.local", scenes: "demos/scenes.ts" },

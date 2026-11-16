@@ -552,6 +552,48 @@ test.describe("the versioncam CLI", () => {
     expect(byId.plain.recording).not.toHaveProperty("guideHash");
   });
 
+  // A guide never stops a clip's video: a track over one of version.cam's
+  // limits is left out, the publish says which and by how much, and goes on.
+  test("publish leaves out a step track over a limit, says why, and goes on", async () => {
+    const dir = appDirRecorded(["long"]);
+    writeClip(dir, "long");
+    const recording = join(dir, ".versioncam", "recordings", "long");
+    const timeline = JSON.parse(
+      readFileSync(join(recording, "timeline.json"), "utf8"),
+    ) as object;
+    writeFileSync(
+      join(recording, "timeline.json"),
+      `${JSON.stringify({
+        ...timeline,
+        steps: [
+          { frame: 0, call: "open" },
+          { frame: 1, call: "offCamera" },
+        ],
+      })}\n`,
+    );
+    writeFileSync(
+      join(recording, "controls.json"),
+      `${JSON.stringify({ "0": { path: "/" }, "1": { guide: "p".repeat(2100) } })}\n`,
+    );
+    const { status, stdout, stderr } = await runAsync(
+      ["publish", "--dry-run"],
+      dir,
+      {
+        VERSIONCAM_COMMIT: "c".repeat(40),
+        VERSIONCAM_BRANCH: "main",
+        GITHUB_REPOSITORY: "",
+      },
+    );
+    expect(status).toBe(0);
+    expect(stderr).toContain(
+      "long: its steps are left out, because step 1's sentence is 2,100 characters, 100 over version.cam's limit of 2,000. Its video is published without them.",
+    );
+    const begin = JSON.parse(stdout) as {
+      clips: { id: string; recording: object | null }[];
+    };
+    expect(begin.clips[0].recording).not.toHaveProperty("guideHash");
+  });
+
   test("publish asks for a credential rather than sending without one", () => {
     const dir = appDirRecorded(["passing"]);
     writeClip(dir, "passing");

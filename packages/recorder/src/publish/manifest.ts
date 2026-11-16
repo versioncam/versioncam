@@ -13,6 +13,7 @@ import {
 import {
   readTrack,
   trackBytes,
+  trackOverLimit,
   trackRenderOfPublished,
 } from "../guide/track.js";
 import {
@@ -92,7 +93,15 @@ export function readClip(
   dir: string,
   clip: { id: string; title: string },
   renderConfig: PublishedRenderConfig,
-): { manifest: ClipManifest; files: RecordingFiles } | null {
+): {
+  manifest: ClipManifest;
+  files: RecordingFiles;
+  /**
+   * Why the clip's step track is left out of this publish: it breaks one of
+   * version.cam's limits. The clip is published without its steps.
+   */
+  stepsLeftOut?: string;
+} | null {
   const failureJson = join(dir, FAILURE_JSON);
   const timelineFile = join(dir, "timeline.json");
 
@@ -147,7 +156,10 @@ export function readClip(
   // preview did. It describes the recording without changing how it looks,
   // so the content hash leaves it out, as before.
   const track = readTrack(dir, trackRenderOfPublished(renderConfig));
-  const guide = track ? trackBytes(track) : null;
+  // A track over one of version.cam's limits is left out, not sent to be
+  // refused: a guide never stops a clip's video from being published.
+  const over = track ? trackOverLimit(track) : null;
+  const guide = track && !over ? trackBytes(track) : null;
   const contentHash = sha256Hex(
     Buffer.from(
       JSON.stringify({
@@ -174,6 +186,7 @@ export function readClip(
   };
 
   return {
+    ...(over ? { stepsLeftOut: over.reason } : {}),
     manifest: {
       id: clip.id,
       title: clip.title || timeline.meta.title,

@@ -83,6 +83,11 @@ export async function publish(argv: string[]): Promise<number> {
     }
     manifests.push(read.manifest);
     files.set(clip.id, read.files);
+    if (read.stepsLeftOut) {
+      process.stderr.write(
+        `${clip.id}: its steps are left out, because ${read.stepsLeftOut}. Its video is published without them.\n`,
+      );
+    }
   }
 
   if (unrecorded.length > 0) {

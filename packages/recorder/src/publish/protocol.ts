@@ -38,6 +38,17 @@ export const HARD_CAPS = {
   targetsBytes: 256 * 1024,
   failureBytes: 4 * 1024 * 1024,
   publishesPerHour: 20,
+  /**
+   * A clip's step track: its bytes as sent, its steps, and the characters
+   * in any one step's sentence or note. These mirror the limits version.cam
+   * checks a track against, agreed with the service when step tracks were
+   * added in 0.9.0; a change to one is a change to both. The client checks
+   * them first and leaves a track that breaks one out of the publish, so a
+   * guide never stops a clip's video from being published.
+   */
+  guideBytes: 64 * 1024,
+  guideSteps: 200,
+  guideTextChars: 2000,
 } as const;
 
 /** The step that was running when a clip failed: its index and its call. */

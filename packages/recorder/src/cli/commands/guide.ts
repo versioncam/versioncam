@@ -5,7 +5,7 @@ import { CONTROLS_FILE } from "../../driver/reports.js";
 import { loadConfig } from "../../loader.js";
 import type { Guide } from "../../guide/model.js";
 import { compareGuides } from "../../guide/changes.js";
-import { STOPS_A_READER, findings } from "../../guide/findings.js";
+import { FAILS_STRICT, findings } from "../../guide/findings.js";
 import { NEEDS_A_NAME } from "../../guide/sentences.js";
 import { readJson, writeGuide } from "../../guide/write.js";
 
@@ -150,7 +150,7 @@ export async function guide(argv: string[]): Promise<number> {
   // Where a reader would get stuck, each with what to write in the clip.
   const found = findings(built, timeline, controls);
   for (const finding of found) process.stdout.write(`${finding.text}\n`);
-  const stopping = found.filter((f) => STOPS_A_READER.has(f.kind)).length;
+  const failing = found.filter((f) => FAILS_STRICT.has(f.kind)).length;
 
   if (previous) {
     const changes = compareGuides(previous, built);
@@ -158,9 +158,9 @@ export async function guide(argv: string[]): Promise<number> {
     process.stdout.write(`\n${changes.text}`);
     process.stdout.write(`${where(join(out, "changes.md"))}\n`);
   }
-  if (values.strict === true && stopping > 0) {
+  if (values.strict === true && failing > 0) {
     process.stdout.write(
-      `A reader can't get past ${stopping === 1 ? "one" : stopping} of these, so --strict fails.\n`,
+      `--strict fails on ${failing === 1 ? "one" : failing} of these.\n`,
     );
     return 1;
   }

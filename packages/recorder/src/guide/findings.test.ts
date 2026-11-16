@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyTimeline } from "../core/timeline.js";
 import type { Timeline } from "../core/timeline.js";
-import { STOPS_A_READER, findings } from "./findings.js";
+import { FAILS_STRICT, findings } from "./findings.js";
 import { buildGuide } from "./model.js";
 
 /**
@@ -83,7 +83,26 @@ describe("findings", () => {
     ]);
   });
 
-  it("fails --strict on a nameless control and unsaid work, not on a key", () => {
-    expect([...STOPS_A_READER].sort()).toEqual(["unnamed", "unsaid"]);
+  it("says first when the steps are over one of version.cam's limits", () => {
+    const timeline = pasting();
+    const said = {
+      ...controls,
+      "4": { guide: `Paste ${"a".repeat(2000)} into the left editor.` },
+    };
+    const guide = buildGuide(timeline, targets, said);
+    const found = findings(guide, timeline, said);
+    expect(found[0]).toEqual({
+      kind: "too-large",
+      at: 0,
+      text: "The steps can't go to version.cam, because step 3's sentence is 2,028 characters, 28 over version.cam's limit of 2,000, so a publish sends the video without them. Shorten what the clip types or says at step 3.",
+    });
+  });
+
+  it("fails --strict on a nameless control, unsaid work and a track too large, not on a key", () => {
+    expect([...FAILS_STRICT].sort()).toEqual([
+      "too-large",
+      "unnamed",
+      "unsaid",
+    ]);
   });
 });
