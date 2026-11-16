@@ -82,6 +82,15 @@ jobs:
         working-directory: examples/demo-app
         run: npx versioncam render --sequence
 
+      # The first clip asks for a written guide (`guide: true`), built here
+      # from this run's recording and film. `--strict` fails the job when a
+      # step can't be followed from its words. The guide lands in a folder
+      # under .versioncam/out, so the artifact below carries it, and the
+      # upload to clips.version.cam, which takes top-level files only, does not.
+      - name: The example's guide
+        working-directory: examples/demo-app
+        run: npx versioncam guide 01-create-a-shipment --strict
+
       # The clip at the top of the README: the three product clips as one GIF,
       # beside the renders, so that `site-clips` publishes it with them and the
       # README's picture is whatever `main` last recorded.
@@ -193,6 +202,9 @@ jobs:
       - name: versioncam render
         working-directory: examples/demo-app
         run: npx versioncam render 01-create-a-shipment
+      - name: versioncam guide
+        working-directory: examples/demo-app
+        run: npx versioncam guide 01-create-a-shipment --strict
       # The workflow it writes names directories with forward slashes, on
       # Windows too, or GitHub's Linux runners would not find the app.
       - name: versioncam ci
