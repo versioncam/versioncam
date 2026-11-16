@@ -102,6 +102,11 @@ starting the clip again: there is no new frame 0, and the clip's time carries
 on. The video cuts to the new page once it has
 finished loading.
 
+If the config has both a `login` hook and a `replay`, `open` loads the page
+twice. The hook signs in on a first load that goes to the live app. Then
+`open` loads the address the hook left the page on again and films that
+load, so the replay never holds the sign-in.
+
 | Option | Default | What it sets |
 |---|---|---|
 | `settleTimeoutMs` | `90000` | How long the first settle may take, for an app that boots slowly. |

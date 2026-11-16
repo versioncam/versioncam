@@ -30,6 +30,8 @@ let appUrl = "";
 let otherUrl = "";
 const seen: { app: Seen[]; other: Seen[] } = { app: [], other: [] };
 let answered = 0;
+/** How many times `/api/count` has answered: each answer says which it is. */
+let counted = 0;
 
 async function listen(server: Server): Promise<string> {
   await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
@@ -62,6 +64,71 @@ test.beforeAll(async () => {
       // An app sending its sign-in to an identity provider on another host.
       response.writeHead(302, { location: `${otherUrl}/authorize` });
       response.end();
+    } else if (path === "/ready.html") {
+      // A page that asks once its document is parsed, as a `defer` script or
+      // a framework's start does: the last moment before a login hook runs.
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      response.end(`<!doctype html><html><body>
+        <p data-testid="answer">waiting</p>
+        <script>
+          document.addEventListener("DOMContentLoaded", () => {
+            fetch("/api/answer").then((r) => r.json()).then((a) => {
+              document.querySelector("[data-testid=answer]").textContent = a.text;
+            });
+          });
+        </script>
+      </body></html>`);
+    } else if (path === "/members.html") {
+      // An app with accounts: a visitor who is not signed in is sent to the
+      // sign-in form, and back here once they are.
+      if (!/\bsession=1\b/.test(request.headers.cookie ?? "")) {
+        response.writeHead(302, { location: "/sign-in-form.html" });
+        response.end();
+        return;
+      }
+      // The image holds the page's load event back, as a real page's do, so
+      // a hook waiting for the page is still waiting when the page asks.
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      response.end(`<!doctype html><html><body>
+        <img src="/slow.png" width="1" height="1">
+        <p data-testid="count">waiting</p>
+        <script>
+          fetch("/api/count").then((r) => r.json()).then((a) => {
+            document.querySelector("[data-testid=count]").textContent = a.text;
+          });
+        </script>
+      </body></html>`);
+    } else if (path === "/sign-in-form.html") {
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      response.end(`<!doctype html><html><body>
+        <form method="post" action="/api/session">
+          <input type="password" name="password" aria-label="Password">
+          <button>Sign in</button>
+        </form>
+      </body></html>`);
+    } else if (path === "/api/session") {
+      let sent = "";
+      request.on("data", (chunk: Buffer) => (sent += chunk.toString("utf8")));
+      request.on("end", () => {
+        if (sent !== `password=${PASSWORD}`) {
+          response.writeHead(403).end();
+          return;
+        }
+        response.writeHead(303, {
+          location: "/members.html",
+          "set-cookie": "session=1; Path=/",
+        });
+        response.end();
+      });
+    } else if (path === "/api/count") {
+      counted += 1;
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ text: `answer ${counted}` }));
+    } else if (path === "/slow.png") {
+      setTimeout(() => {
+        response.writeHead(200, { "content-type": "image/png" });
+        response.end();
+      }, 150);
     } else {
       response.writeHead(404).end();
     }
@@ -229,6 +296,251 @@ test("a sign-in in the login hook goes to the app and never into a replay", asyn
     expect(har).toContain("/api/answer");
     expect(har).not.toContain("/api/sign-in");
     expect(har).not.toContain(PASSWORD);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("what a page asks for as it finishes loading is recorded, login hook or not", async () => {
+  // The same sign-in as above, and a page that asks a moment later than
+  // that one does: on `DOMContentLoaded`, which is also what `open` waits
+  // for before it calls the hook. Until 0.8.1 the hook had begun by the time
+  // this request reached the recorder, so it was taken for the hook's own
+  // and never written down.
+  const browser = await launchBrowser();
+  const dir = mkdtempSync(join(tmpdir(), "versioncam-ready-"));
+  try {
+    await runClip(
+      browser,
+      testConfig({
+        baseUrl: appUrl,
+        replay: { record: ["**/api/**"], dir },
+        auth: {
+          login: async (page) => {
+            await page.evaluate(async (password) => {
+              await fetch("/api/sign-in", {
+                method: "POST",
+                headers: {
+                  "content-type": "application/x-www-form-urlencoded",
+                },
+                body: `email=demo%40example.com&password=${password}`,
+              });
+            }, PASSWORD);
+          },
+        },
+      }),
+      clip("ready", { title: "Ready" }, async (s) => {
+        await s.open("/ready.html");
+        await s.hold(100);
+      }),
+      { replay: "record" },
+    );
+    expect(seen.app.map((r) => r.path)).toContain("/api/sign-in");
+    const har = readFileSync(join(dir, "ready.har"), "utf8");
+    expect(har).toContain("/api/answer");
+    expect(har).not.toContain("/api/sign-in");
+    expect(har).not.toContain(PASSWORD);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a login hook that returns before its sign-in is sent keeps it out of the replay", async () => {
+  // A hook should wait until the app is signed in, and not every hook does.
+  // This one is back before its request has reached anything, and until
+  // 0.8.1 the request then arrived as one of the clip's: the password was
+  // written into the replay file on every run.
+  const browser = await launchBrowser();
+  const dir = mkdtempSync(join(tmpdir(), "versioncam-early-"));
+  try {
+    await runClip(
+      browser,
+      testConfig({
+        baseUrl: appUrl,
+        replay: { record: ["**/api/**"], dir },
+        auth: {
+          login: async (page) => {
+            await page.evaluate((password) => {
+              void fetch("/api/sign-in", {
+                method: "POST",
+                headers: {
+                  "content-type": "application/x-www-form-urlencoded",
+                },
+                body: `email=demo%40example.com&password=${password}`,
+              });
+            }, PASSWORD);
+          },
+        },
+      }),
+      clip("early", { title: "Early" }, async (s) => {
+        await s.open("/page.html");
+        await s.hold(100);
+      }),
+      { replay: "record" },
+    );
+    // The sign-in was not cut off by the second load: the app got it.
+    expect(seen.app.map((r) => r.path)).toContain("/api/sign-in");
+    const har = readFileSync(join(dir, "early.har"), "utf8");
+    expect(har).toContain("/api/answer");
+    expect(har).not.toContain("/api/sign-in");
+    expect(har).not.toContain(PASSWORD);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the page a sign-in lands on is recorded, and replayed on the next run", async () => {
+  // The hook the README gives: sign in if the app sent us to its sign-in
+  // page, and wait until it has sent us back. The app loads the page the
+  // visitor asked for while the hook is still waiting, so until 0.8.1 what
+  // that page asked for went to the app unrecorded, on every run, and the
+  // clip showed whatever the app answered that day.
+  const browser = await launchBrowser();
+  const dir = mkdtempSync(join(tmpdir(), "versioncam-members-"));
+  const config = () =>
+    testConfig({
+      baseUrl: appUrl,
+      replay: { record: ["**/api/**"], dir },
+      auth: {
+        login: async (page) => {
+          if (!new URL(page.url()).pathname.startsWith("/sign-in")) return;
+          await page.getByLabel("Password").fill(PASSWORD);
+          await page.getByRole("button", { name: "Sign in" }).click();
+          await page.waitForURL((url) => !url.pathname.startsWith("/sign-in"));
+        },
+      },
+    });
+  let shown = "";
+  const body = clip("members", { title: "Members" }, async (s) => {
+    await s.open("/members.html");
+    await s.hold(100);
+    shown = await s.offCamera((page) => page.getByTestId("count").innerText());
+  });
+  try {
+    await runClip(browser, config(), body, { replay: "record" });
+    expect(seen.app.map((r) => r.path)).toContain("/api/session");
+    const text = readFileSync(join(dir, "members.har"), "utf8");
+    expect(text).not.toContain("/api/session");
+    expect(text).not.toContain(PASSWORD);
+    const har = JSON.parse(text) as {
+      log: {
+        entries: {
+          request: { url: string };
+          response: { content: { text: string } };
+        }[];
+      };
+    };
+    const counts = har.log.entries.filter((entry) =>
+      entry.request.url.endsWith("/api/count"),
+    );
+    expect(counts).toHaveLength(1);
+    // The answer in the file is the one the filmed page showed.
+    const recorded = (
+      JSON.parse(counts[0].response.content.text) as {
+        text: string;
+      }
+    ).text;
+    expect(shown).toBe(recorded);
+
+    // The next run signs in again, for real: a replayed sign-in would set
+    // no cookie. And it shows the recorded answer, though the app's own
+    // has moved on since.
+    seen.app.length = 0;
+    await runClip(browser, config(), body, { replay: "replay" });
+    expect(seen.app.map((r) => r.path)).toContain("/api/session");
+    expect(shown).toBe(recorded);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a page is loaded twice only for a login hook beside a replay", async () => {
+  // The second load costs a page load, so only a clip that needs it pays.
+  const loads = () => seen.app.filter((r) => r.path === "/page.html").length;
+  const login = async (): Promise<void> => undefined;
+  const body = clip("once", { title: "Once" }, async (s) => {
+    await s.open("/page.html");
+    await s.hold(100);
+  });
+  const browser = await launchBrowser();
+  const dir = mkdtempSync(join(tmpdir(), "versioncam-once-"));
+  try {
+    await runClip(
+      browser,
+      testConfig({ baseUrl: appUrl, auth: { login } }),
+      body,
+    );
+    expect(loads()).toBe(1);
+
+    seen.app.length = 0;
+    await runClip(
+      browser,
+      testConfig({
+        baseUrl: appUrl,
+        replay: { record: ["**/api/**"], dir, mode: "live" },
+        auth: { login },
+      }),
+      body,
+    );
+    expect(loads()).toBe(1);
+
+    seen.app.length = 0;
+    await runClip(
+      browser,
+      testConfig({
+        baseUrl: appUrl,
+        replay: { record: ["**/api/**"], dir },
+        auth: { login },
+      }),
+      body,
+      { replay: "record" },
+    );
+    expect(loads()).toBe(2);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a later open in the same clip signs in beside the replay too", async () => {
+  // The hook runs on every `open`. Mid-clip that is three more documents,
+  // the empty one among them, and none of them is the reload that fails a
+  // clip: the frames before it are kept and the clip's time carries on.
+  const browser = await launchBrowser();
+  const dir = mkdtempSync(join(tmpdir(), "versioncam-later-"));
+  try {
+    const { timeline } = await runClip(
+      browser,
+      testConfig({
+        baseUrl: appUrl,
+        replay: { record: ["**/api/**"], dir },
+        auth: {
+          login: async (page) => {
+            await page.evaluate(async () => {
+              await fetch("/api/sign-in");
+            });
+          },
+        },
+      }),
+      clip("later", { title: "Later" }, async (s) => {
+        await s.open("/page.html");
+        await s.hold(100);
+        await s.open("/ready.html");
+        expect(
+          await s.offCamera((page) => page.getByTestId("answer").innerText()),
+        ).toBe("answered");
+        await s.hold(100);
+      }),
+      { replay: "record" },
+    );
+    // 200 ms at 60 frames a second, and frame 0.
+    expect(timeline.frames).toHaveLength(13);
+    const har = JSON.parse(readFileSync(join(dir, "later.har"), "utf8")) as {
+      log: { entries: { request: { url: string } }[] };
+    };
+    // One answer for each page that was filmed, and nothing of the sign-ins.
+    expect(
+      har.log.entries.map((entry) => new URL(entry.request.url).pathname),
+    ).toEqual(["/api/answer", "/api/answer"]);
   } finally {
     await browser.close();
   }

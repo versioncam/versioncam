@@ -34,6 +34,7 @@ const NOT_AUTHORING_SURFACE = new Set([
   // Called by `runClip` for the targets sidecar and the failing step.
   "evidence",
   // Private, and visible here only because `private` is a compile-time word.
+  "waitUntilSettled",
   "defaultHook",
   "frameCamera",
   "pushHold",
@@ -49,8 +50,11 @@ const NOT_AUTHORING_SURFACE = new Set([
   "pressMouse",
   "moveMouse",
   "captureFrame",
+  "signIn",
+  "signInBeside",
   "arrive",
   "arrivalBudget",
+  "stillOnItsWay",
   "probeFrame",
   "letNavigationStart",
 ]);

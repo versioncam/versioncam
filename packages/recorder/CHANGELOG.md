@@ -27,6 +27,33 @@ and its entry here says how.
   and the plain iframe always shows the desktop clip. Before, a docs site's
   column, which is under 768 pixels wide on a desktop too, showed the phone
   clip.
+- With a `login` hook and a `replay`, `open` now loads the page twice. The
+  hook signs in on a first load that goes to your live app, and the clip
+  films a second load of the address the hook left the page on. Such a clip
+  takes one page load longer to record. Cookies, `localStorage` and
+  `sessionStorage` are still there on the second load, and anything the hook
+  changed only in the page's memory is not. A clip without a `replay`, or
+  with `replay.mode: "live"`, loads its page once, as before. **Record these
+  clips' replays again once** (`versioncam record <id> --replay record`): a
+  replay recorded with a `login` hook on 0.8.1 or earlier can be missing
+  requests, and the clip then fails and names them.
+
+### Fixed
+
+- A replay no longer mixes up the `login` hook's requests and the page's.
+  Until now the replay let through every request that reached it while the
+  hook ran, and that was not the same as what the hook asked for:
+  - A request the page made as it loaded could reach the replay just after
+    the hook started, and the replay then didn't record it. If the hook
+    began by waiting for the page, this happened on every run to a request
+    made on `DOMContentLoaded`.
+  - The app loads the page you asked for while the hook is still waiting for
+    it. With the README's hook, the replay didn't record what that page asked
+    for before its `load` event, so the clip showed live data.
+  - A hook that returned before its sign-in request was sent had the request
+    recorded, with the password in it. If your hook doesn't wait for the
+    sign-in to finish, search your replay files for the password, and
+    change it if you committed one.
 
 ## 0.8.1 (2026-11-11)
 

@@ -60,10 +60,13 @@ export type SessionOptions = {
   arriveWithinMs?: number;
   /**
    * The clip's replay, when the config has one: the frame loop waits for its
-   * answers, so a request made in a frame is answered in that frame, and the
-   * login hook runs beside it (`aside`), so a sign-in is never written down.
+   * answers, so a request made in a frame is answered in that frame, and
+   * `open` signs in beside it (`aside`), so a sign-in is never written down.
+   * In the mode `"live"` it answers nothing, and there is nothing to keep a
+   * sign-in out of.
    */
   replay?: {
+    readonly mode: "record" | "replay" | "live";
     idle(): Promise<void>;
     aside<T>(fn: () => Promise<T>): Promise<T>;
   } | null;
@@ -521,6 +524,30 @@ export class RecordingSession {
    * nothing, so the wait never reaches the timeline.
    */
   async settle(options: SettleOptions = {}): Promise<void> {
+    await this.waitUntilSettled(options);
+    // A labelled settle is a beat, and the beat is worth finding again: by
+    // frame, for the sheet and for review. The frame after this one, because
+    // a settle captures nothing and the first picture of what it waited for is
+    // the next frame — which for `open()`, settling before any frame exists,
+    // is frame 0.
+    if (options.label) {
+      this.timeline.marks.push({ frame: this.frame + 1, label: options.label });
+    }
+    // The next captured frame may differ wholesale from the last one; tell the
+    // renderer it may crossfade here instead of cutting hard.
+    if (this.frame >= 0 && this.frame !== this.lastSettleFrame) {
+      this.timeline.cuts.push(this.frame);
+      this.lastSettleFrame = this.frame;
+    }
+  }
+
+  /**
+   * The wait of a settle, without what a settle leaves in the timeline: the
+   * mark its label makes, and the cut. `open` waits this way on the page it
+   * signs in on, which the clip never shows; the label there only names the
+   * wait in the log and in `settles.json`.
+   */
+  private async waitUntilSettled(options: SettleOptions): Promise<void> {
     const defaults = this.options.config.settle;
     const startedAt = performance.now();
     const wait = (timeoutMs: number | undefined): Promise<SettleReport> =>
@@ -573,20 +600,6 @@ export class RecordingSession {
         `[recorder] ${report.label} took ${report.elapsedMs}ms (last blocker: ${report.lastBlocker})`,
       );
     }
-    // A labelled settle is a beat, and the beat is worth finding again: by
-    // frame, for the sheet and for review. The frame after this one, because
-    // a settle captures nothing and the first picture of what it waited for is
-    // the next frame — which for `open()`, settling before any frame exists,
-    // is frame 0.
-    if (options.label) {
-      this.timeline.marks.push({ frame: this.frame + 1, label: options.label });
-    }
-    // The next captured frame may differ wholesale from the last one; tell the
-    // renderer it may crossfade here instead of cutting hard.
-    if (this.frame >= 0 && this.frame !== this.lastSettleFrame) {
-      this.timeline.cuts.push(this.frame);
-      this.lastSettleFrame = this.frame;
-    }
   }
 
   private defaultHook(): (() => Promise<boolean>) | undefined {
@@ -606,6 +619,10 @@ export class RecordingSession {
    * saved browser session — in which case there is nothing to do here — or a
    * hook, which is called unconditionally after the navigation and decides for
    * itself whether anything is needed.
+   *
+   * Beside a replay that is recording or answering, the hook gets a load of
+   * the page to itself, and the page is opened a second time for the clip:
+   * see `signInBeside`.
    */
   async open(
     path: string,
@@ -614,28 +631,26 @@ export class RecordingSession {
     const url = path.startsWith("http")
       ? path
       : `${this.options.config.baseUrl}${path}`;
+    const settleTimeoutMs = options.settleTimeoutMs ?? OPEN_SETTLE_MS;
     const startedAt = performance.now();
-    await this.page.goto(url, { waitUntil: "domcontentloaded" });
+    // Signing in beside a replay waits in a settle of its own, counted there.
+    const settledBefore = this.timing.settleMs;
 
-    // Signing in is the one stretch where the page is in someone else's hands
-    // and the recorder cannot know what the app is waiting for — a redirect
-    // on a timer, a debounced field — so the page's clock runs alongside real
-    // time for it, as it would in any browser. Nothing is filmed until the
-    // settle below has had its say.
-    const auth = this.options.config.auth;
-    const login = auth?.login;
+    const login = this.options.config.auth?.login;
     const replay = this.options.replay;
-    if (login) {
-      await this.whileTicking(() =>
-        replay ? replay.aside(() => login(this.page)) : login(this.page),
-      );
+    if (login && replay && replay.mode !== "live") {
+      const leftAt = await this.signInBeside(replay, url, login, {
+        settleTimeoutMs,
+      });
+      await this.page.goto(leftAt, { waitUntil: "domcontentloaded" });
+    } else {
+      await this.page.goto(url, { waitUntil: "domcontentloaded" });
+      if (login) await this.signIn(login);
     }
-    this.timing.openMs += performance.now() - startedAt;
+    this.timing.openMs +=
+      performance.now() - startedAt - (this.timing.settleMs - settledBefore);
 
-    await this.settle({
-      label: `open ${path}`,
-      timeoutMs: options.settleTimeoutMs ?? OPEN_SETTLE_MS,
-    });
+    await this.settle({ label: `open ${path}`, timeoutMs: settleTimeoutMs });
 
     // A clip that opens a second page goes on from where it is. Frame 0 exists,
     // and the clip's time does not start again.
@@ -652,6 +667,80 @@ export class RecordingSession {
     );
     this.timing.framesMs += performance.now() - framesAt;
     this.frame = 0;
+  }
+
+  /**
+   * Run the login hook.
+   *
+   * Signing in is the one stretch where the page is in someone else's hands
+   * and the recorder cannot know what the app is waiting for — a redirect on
+   * a timer, a debounced field — so the page's clock runs alongside real
+   * time for it, as it would in any browser. Nothing is filmed until the
+   * settle after it has had its say.
+   */
+  private async signIn(login: (page: Page) => Promise<void>): Promise<void> {
+    await this.whileTicking(() => login(this.page));
+  }
+
+  /**
+   * Open `url` and sign in with the replay out of the way, leave the page
+   * for an empty one, and say where the hook had left it. The caller opens
+   * that address again, and that second load is the one the clip films.
+   *
+   * A replay keeps a sign-in out of its file by letting everything through
+   * for as long as the hook runs (`aside`). But that is a stretch of time,
+   * and the page does not stop working for it. What the page asked for as it
+   * loaded can reach the recorder after the hook has begun: the test of a
+   * sign-in beside a replay failed once in 250 runs that way, and a request
+   * made on `DOMContentLoaded` was lost in 40 runs of 40. What the app loads once
+   * it is signed in is asked for while the hook still waits for it: with
+   * the README's own hook, 39 runs of 40 left the landing page's first
+   * request out of the file, so the clip showed that day's live answer. And
+   * what a hook sends without waiting arrives after it has returned: such a
+   * sign-in was written down, password and all, 40 times of 40. Whose
+   * request it is cannot be told from when it arrives, and a request does
+   * not say when it was made.
+   *
+   * So nothing here is told apart. The whole first load is the hook's: the
+   * page it finds, the sign-in, and whatever the app loads because of it all
+   * go to the app, unrecorded and unserved. Then the page is loaded again
+   * with the replay answering, and every request of the page that is filmed
+   * is made after the hook is done.
+   */
+  private async signInBeside(
+    replay: NonNullable<SessionOptions["replay"]>,
+    url: string,
+    login: (page: Page) => Promise<void>,
+    options: { settleTimeoutMs: number },
+  ): Promise<string> {
+    return replay.aside(async () => {
+      await this.page.goto(url, { waitUntil: "domcontentloaded" });
+      await this.signIn(login);
+      // A hook should return signed in, and one that returns with its
+      // sign-in still on the way has always worked, because the settle
+      // after it waited. Leaving now would cut that sign-in off, so the
+      // same wait happens here.
+      await this.waitUntilSettled({
+        label: "sign in",
+        timeoutMs: options.settleTimeoutMs,
+      });
+      if (this.navigating) throw this.stillOnItsWay(options.settleTimeoutMs);
+      // Where the hook left the page, which need not be where `open` went:
+      // a clip stays wherever its hook goes.
+      const leftAt = this.page.url();
+      // The replay goes back to answering when this returns, so by then no
+      // request of the first load may still be on its way to the recorder:
+      // it would be recorded, or answered from the file, as the clip's own.
+      // A page that is still open can ask at any moment. One that has been
+      // left cannot, and what it had asked is cancelled or already here.
+      // Measured, not assumed: in 900 recordings on a loaded machine, 300
+      // of them of pages that send a request as they are left, none arrived
+      // after this call returned. The empty page in between also means the
+      // second load's own requests all start after that point, the
+      // document's included.
+      await this.page.goto("about:blank");
+      return leftAt;
+    });
   }
 
   // ── pointer ───────────────────────────────────────────────────────────────
@@ -1455,14 +1544,17 @@ export class RecordingSession {
     // The flag alone would miss a page quick enough to have loaded already.
     if (!this.navigating && this.documentUnderMouse === this.documents) return;
     await this.settle();
-    if (this.navigating) {
-      throw new Error(
-        `The page was still on its way to ${this.navigatingTo} when the wait ` +
-          `gave up after ${this.arrivalBudget / 1000} s. ` +
-          "The server has not answered, which `.versioncam/webserver.log` may " +
-          "say more about.",
-      );
-    }
+    if (this.navigating) throw this.stillOnItsWay(this.arrivalBudget);
+  }
+
+  /** What ends a clip whose page never arrived, after a wait of `waitedMs`. */
+  private stillOnItsWay(waitedMs: number): Error {
+    return new Error(
+      `The page was still on its way to ${this.navigatingTo} when the wait ` +
+        `gave up after ${waitedMs / 1000} s. ` +
+        "The server has not answered, which `.versioncam/webserver.log` may " +
+        "say more about.",
+    );
   }
 
   /** Read a frame's probe, through a navigation if one is under way. */

@@ -533,6 +533,13 @@ export class ClipReplay {
    * the replay keeps no `set-cookie`, so the browser would never be signed
    * in. So the hook talks to the real app, every run, and whatever the clip
    * does after it is recorded and replayed as before.
+   *
+   * What goes to the network is whatever reaches `handle` while `fn` runs,
+   * and that is not the same as what was asked for while it ran: a request
+   * gets here a few milliseconds after the page makes it, and a page goes on
+   * asking for things of its own all the while. So this only draws a clean
+   * line around a page that is opened inside `fn` and left before `fn`
+   * returns, which is how `open` uses it (`signInBeside`, in the session).
    */
   async aside<T>(fn: () => Promise<T>): Promise<T> {
     this.asideDepth += 1;

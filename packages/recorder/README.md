@@ -212,6 +212,16 @@ auth: {
 },
 ```
 
+If the config also has a `replay` (see *Live data*), `open` loads the page
+twice. The first load goes to your live app, and the hook signs in there.
+Then `open` loads the address the hook left the page on again, and the clip
+films that second load, with the replay recording or answering. So the
+replay file never holds the sign-in, and the replay records or answers every
+matching request of the page the clip films. Return from the hook once the
+app is signed in, as the example does. Cookies, `localStorage` and
+`sessionStorage` are still there on the second load. Anything the hook
+changed only in the page's memory is not.
+
 | Field | Default | What it sets |
 |---|---|---|
 | `baseUrl` | required | Where the app is served. |
@@ -360,7 +370,9 @@ replay answers your app's own requests by path and query on whatever host
 the app is on, so one recorded against `http://localhost:3000` or one
 preview serves every later preview and production. Requests to other hosts
 still have to match the whole URL. A replay never records or serves what
-the `login` hook asks for, because a sign-in's request holds the password.
+the `login` hook asks for, because a sign-in's request holds the password:
+`open` signs in on a first load that goes to the live app, then loads the
+page again for the clip.
 Replays recorded before 0.8.0 match whole URLs, so record them again once.
 
 **Other hosts.**
@@ -1349,6 +1361,16 @@ gives the last answer again after that. A request the clip answers itself, with 
 `offCamera`, never reaches the replay, so a hand-written mock still wins
 where a clip has one. The frame loop waits for the replay's answers, so a
 response arrives in the frame it was asked for on every run.
+
+With a `login` hook, `open` first loads the page against your live app and
+runs the hook there. The replay records and answers nothing during that
+load. Then `open` loads the page again, and the replay records or answers
+every matching request of that second load. The second load keeps what the
+first one stored in the browser. So if your app caches server data in
+`localStorage`, in IndexedDB or in a service worker's cache, the page the
+clip films can show that cached data, which came from the live app. If you
+recorded a replay with a `login` hook on 0.8.1 or earlier, record it again
+once: it can be missing requests that the page made while the hook ran.
 
 `doctor` lists each clip's replay, how many requests it holds and when it
 was recorded, and `check` points out a replay older than ninety days. It goes
