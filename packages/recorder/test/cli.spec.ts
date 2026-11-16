@@ -305,6 +305,7 @@ test.describe("the versioncam CLI", () => {
       "dsl",
       "login",
       "doctor",
+      "guide",
     ]) {
       expect(stdout).toContain(`versioncam ${command}`);
     }
@@ -972,11 +973,9 @@ test.describe("the versioncam CLI", () => {
   // that did not ask has nothing to say. The command says which line to add
   // and fails, rather than making a guide of pictures without words.
   test("guide on a clip that did not ask for one says which line to add", () => {
+    // No film either: the missing `guide: true` is said first, since
+    // rendering the film would not help.
     const dir = appDirWithRecording([]);
-    // A film newer than the recording, so the check this test is about is
-    // the one that answers.
-    mkdirSync(join(dir, ".versioncam", "out"), { recursive: true });
-    writeFileSync(join(dir, ".versioncam", "out", "buttons.mp4"), "film");
     const { status, stderr } = run(["guide", "buttons"], dir);
     expect(status).toBe(1);
     expect(stderr).toBe(noNamesMessage("buttons"));

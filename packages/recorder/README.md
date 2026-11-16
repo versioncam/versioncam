@@ -684,7 +684,7 @@ versioncam preview <id>            open the scrubber in a real browser
 
 ### Output
 
-Turn recordings and scenes into video.
+Turn recordings and scenes into video, and a clip into a written guide.
 
 With no ids, `render` renders every recording in `.versioncam/recordings/`,
 stale ones included. A draft, a trial run, or the recording of a clip you have
@@ -707,6 +707,11 @@ versioncam render [id…]            composite and encode recordings and scenes
     --scene <id>                   also render this scene, even when the ids leave it out (repeatable)
     --sequence                     stitch the results into one piece
     --report <file>                and write what it made there, as JSON
+versioncam guide <id>              a written guide of a clip with guide: true (experimental)
+                                   steps in words, a picture of each control, a page to try it
+    --single                       also one HTML file with the film and pictures inside
+    --against <guide.json>         and say what changed since that guide
+    --strict                       exit 1 when a step can't be followed from its words
 ```
 
 A clip has no sound. The files carry a video stream only, so a player's

@@ -48,6 +48,14 @@ export async function guide(argv: string[]): Promise<number> {
     );
     return 1;
   }
+  // First whether the clip asked for a guide at all: without `guide: true`
+  // there is nothing to make one from, and telling the author to render the
+  // film first would send them to do work that cannot help.
+  const controlsFile = join(dir, CONTROLS_FILE);
+  if (!existsSync(controlsFile)) {
+    process.stderr.write(noNamesMessage(id));
+    return 1;
+  }
   // The film has to be the recording the steps were read from, or the
   // click-through stops where nothing is.
   const film = join(config.outputDir, `${id}.mp4`);
@@ -61,11 +69,6 @@ export async function guide(argv: string[]): Promise<number> {
     process.stderr.write(
       `The film of "${id}" is older than its recording, so it may not show what the steps say. Run \`npx versioncam render ${id}\`, then run this command again.\n`,
     );
-    return 1;
-  }
-  const controlsFile = join(dir, CONTROLS_FILE);
-  if (!existsSync(controlsFile)) {
-    process.stderr.write(noNamesMessage(id));
     return 1;
   }
   // Read now, before the output folder is emptied: the earlier guide may be
