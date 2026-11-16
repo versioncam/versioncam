@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -9,7 +9,9 @@ import { clip, runClip } from "../src/driver/clip.js";
 import { launchBrowser } from "../src/driver/launch.js";
 import type { RecordingSession } from "../src/driver/session.js";
 import { renderRecording } from "../src/render/render.js";
+import { readTrack, trackRenderOf } from "../src/guide/track.js";
 import { writeGuide } from "../src/guide/write.js";
+import type { ResolvedConfig } from "../src/config.js";
 import { installFixtureRoutes, testConfig } from "./support.js";
 
 /**
@@ -94,10 +96,12 @@ const signingIn = clip(
 
 let server: Server;
 let origin: string;
+let config: ResolvedConfig;
+let out: string;
 
 test.beforeAll(async () => {
   test.setTimeout(180_000);
-  const config = testConfig();
+  config = testConfig();
   const browser = await launchBrowser();
   try {
     await runClip(browser, config, signingIn);
@@ -105,13 +109,33 @@ test.beforeAll(async () => {
   } finally {
     await browser.close();
   }
-  const { out } = await writeGuide(config, signingIn.id);
+  ({ out } = await writeGuide(config, signingIn.id));
   server = await serve(out);
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 
 test.afterAll(() => {
   server?.close();
+});
+
+// A publish from CI has the recording and no film, so the track it sends is
+// built from the recording and the config alone. It is the track the author
+// previewed: the `guide.json` written after the render, but for the pixel
+// hash of each step's picture (`look`), which needs the pictures.
+test("the track built without a film is the guide's own", () => {
+  const written = JSON.parse(readFileSync(join(out, "guide.json"), "utf8")) as {
+    steps: { look?: string; crop?: string }[];
+  };
+  for (const step of written.steps) {
+    // Only a step with a picture has a pixel hash.
+    if (step.crop) expect(step.look).toMatch(/^[0-9a-f]{16}$/);
+    delete step.look;
+  }
+  const built = readTrack(
+    join(config.recordingsDir, signingIn.id),
+    trackRenderOf(config),
+  );
+  expect(built).toEqual(written);
 });
 
 const paused = (page: Page) =>

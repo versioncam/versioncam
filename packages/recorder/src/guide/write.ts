@@ -10,23 +10,17 @@ import { join } from "node:path";
 import type { ResolvedConfig } from "../config.js";
 import type { Rect } from "../core/timeline.js";
 import { launchBrowser } from "../driver/launch.js";
-import { CONTROLS_FILE, TARGETS_FILE } from "../driver/reports.js";
-import type { Controls, Targets } from "../driver/reports.js";
+import { CONTROLS_FILE } from "../driver/reports.js";
+import type { Controls } from "../driver/reports.js";
 import type { Timeline } from "../core/timeline.js";
 import { pngSize } from "../publish/manifest.js";
-import { frameAreaFor } from "../render/presentation.js";
-import {
-  openRenderPage,
-  readTimeline,
-  renderConfigFor,
-} from "../render/render.js";
+import { openRenderPage, readTimeline } from "../render/render.js";
 import type { RenderTarget } from "../render/render.js";
-import { frameAtMark } from "../render/sampling.js";
 import { guideMarkdown } from "./markdown.js";
-import { buildGuide } from "./model.js";
 import type { Guide } from "./model.js";
 import { guidePage } from "./page.js";
 import { cropSteps } from "./pictures.js";
+import { readTrack, trackBytes, trackRenderOf } from "./track.js";
 
 /**
  * The guide's files for a clip whose recording and film exist: the steps'
@@ -51,32 +45,16 @@ export async function writeGuide(
 }> {
   const dir = join(config.recordingsDir, id);
   const timeline = await readTimeline(config, id);
-  const targets = readJson<Targets>(join(dir, TARGETS_FILE)) ?? {};
   const controls = readJson<Controls>(join(dir, CONTROLS_FILE)) ?? {};
   const target: RenderTarget = { kind: "recording", id, dir };
-
-  // Where the film draws the app, as fractions of its frame, so a mark over
-  // a control lands on it even when a presentation backdrop surrounds it.
-  const renderConfig = await renderConfigFor(config, target);
-  const canvas = renderConfig.output;
-  const area = frameAreaFor(
-    canvas,
-    timeline.viewport,
-    config.theme.presentation,
-  );
-  const built = buildGuide(timeline, targets, controls, {
-    frameArea: {
-      x: area.x / canvas.width,
-      y: area.y / canvas.height,
-      w: area.w / canvas.width,
-      h: area.h / canvas.height,
-    },
-    filmSize: canvas,
-    beatFrame: (label) => {
-      const beat = frameAtMark(timeline, label, config.motion.crossfadeFrames);
-      return "error" in beat ? 0 : beat.frame;
-    },
-  });
+  // The same track a publish sends, from the recording alone; the pictures
+  // below are what this command adds to it.
+  const built = readTrack(dir, trackRenderOf(config));
+  if (!built) {
+    throw new Error(
+      `The recording of "${id}" has no controls.json, so it has no track.`,
+    );
+  }
 
   const out = join(config.outputDir, `${id}-guide`);
   rmSync(out, { recursive: true, force: true });
@@ -127,7 +105,7 @@ export async function writeGuide(
   const webm = join(config.outputDir, `${id}.webm`);
   const hasWebm = existsSync(webm);
   if (hasWebm) copyFileSync(webm, join(out, "film.webm"));
-  writeFileSync(join(out, "guide.json"), `${JSON.stringify(built, null, 2)}\n`);
+  writeFileSync(join(out, "guide.json"), trackBytes(built));
   writeFileSync(join(out, "guide.md"), guideMarkdown(built));
   // Every picture is a PNG this function just wrote, so its header is there
   // to read.
