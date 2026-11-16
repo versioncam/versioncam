@@ -54,8 +54,17 @@ export async function publishRecordings(
   begin: PublishBegin,
   files: PublishFiles,
   options: PublishOptions,
-): Promise<{ begun: PublishBeginResponse; committed: PublishCommitResponse }> {
+): Promise<{
+  begun: PublishBeginResponse;
+  committed: PublishCommitResponse;
+  /**
+   * The clips whose step track the service refused, with its sentence. The
+   * clip is published all the same, without its steps.
+   */
+  stepsRefused: { clip: string; reason: string }[];
+}> {
   const call = caller(options);
+  const stepsRefused: { clip: string; reason: string }[] = [];
 
   const begun = (await call("POST", PUBLISH_PATHS.begin, {
     body: JSON.stringify(begin),
@@ -93,13 +102,22 @@ export async function publishRecordings(
     ),
     // A service that does not take step tracks never asks for one, and the
     // publish goes on without: that is version.cam before it learned them.
-    ...(begun.needGuides ?? []).map(
-      (clip) => async () =>
-        call("PUT", PUBLISH_PATHS.guide(begun.publishId, clip), {
+    // A track it refuses (too large, a sentence too long) costs the clip its
+    // steps and nothing else: the recording passed its check, and guides are
+    // experimental, so they never stop a clip from being published. Only a
+    // refusal, the service's considered answer; a service that cannot be
+    // reached fails the publish as it would for any upload.
+    ...(begun.needGuides ?? []).map((clip) => async () => {
+      try {
+        await call("PUT", PUBLISH_PATHS.guide(begun.publishId, clip), {
           body: await files.guide(clip),
           type: "application/json",
-        }),
-    ),
+        });
+      } catch (error) {
+        if (!(error instanceof PublishRefused)) throw error;
+        stepsRefused.push({ clip, reason: error.message });
+      }
+    }),
   ];
   options.log?.(
     `  uploading ${begun.needStates.length} new state(s) of ` +
@@ -112,7 +130,7 @@ export async function publishRecordings(
     type: "application/json",
   })) as PublishCommitResponse;
 
-  return { begun, committed };
+  return { begun, committed, stepsRefused };
 }
 
 type Call = (

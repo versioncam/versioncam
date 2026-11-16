@@ -210,28 +210,60 @@ describe("publishing", () => {
     expect(committed.versions).toHaveLength(1);
   });
 
-  it("passes on the service's sentence when it refuses a track", async () => {
-    const { fetch: answer } = service({ needGuides: ["one"] });
-    const fetch = (async (url: string | URL | Request, init?: RequestInit) =>
-      new URL(String(url)).pathname.includes("/guide/")
-        ? Response.json(
-            {
-              error: "The step track is larger than 64 kB.",
-              code: "too_large",
-            },
-            { status: 413 },
-          )
-        : answer(url, init)) as typeof globalThis.fetch;
-    const attempt = publishRecordings(begin, files, {
+  // Guides are experimental: a track the service refuses costs the clip its
+  // steps, never its version.
+  it("still publishes a clip whose track the service refuses, and says why", async () => {
+    const { fetch: answer, seen } = service({ needGuides: ["one"] });
+    const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (new URL(String(url)).pathname.includes("/guide/")) {
+        seen.push({
+          method: init?.method ?? "GET",
+          path: new URL(String(url)).pathname,
+          auth: null,
+        });
+        return Response.json(
+          {
+            error: "A step's sentence is longer than 4,000 characters.",
+            code: "bad_guide",
+          },
+          { status: 400 },
+        );
+      }
+      return answer(url, init);
+    }) as typeof globalThis.fetch;
+    const { committed, stepsRefused } = await publishRecordings(begin, files, {
       api: "https://api.example",
       credential: "t",
       fetch,
       backoffMs: [1, 1],
     });
-    await expect(attempt).rejects.toBeInstanceOf(PublishRefused);
-    await expect(attempt).rejects.toThrow(
-      "The step track is larger than 64 kB.",
-    );
+    expect(stepsRefused).toEqual([
+      {
+        clip: "one",
+        reason: "A step's sentence is longer than 4,000 characters.",
+      },
+    ]);
+    expect(seen.map((s) => `${s.method} ${s.path}`)).toEqual([
+      "POST /v1/publish/begin",
+      "PUT /v1/publish/pub1/guide/one",
+      "POST /v1/publish/pub1/commit",
+    ]);
+    expect(committed.versions).toHaveLength(1);
+  });
+
+  it("fails the publish when a track cannot be sent at all", async () => {
+    const { fetch: answer } = service({ needGuides: ["one"] });
+    const fetch = (async (url: string | URL | Request, init?: RequestInit) =>
+      new URL(String(url)).pathname.includes("/guide/")
+        ? new Response("busy", { status: 503 })
+        : answer(url, init)) as typeof globalThis.fetch;
+    const attempt = publishRecordings(begin, files, {
+      api: "https://api.example",
+      credential: "t",
+      fetch,
+      backoffMs: [1],
+    });
+    await expect(attempt).rejects.not.toBeInstanceOf(PublishRefused);
   });
 
   it("gives up after its tries when the service is down", async () => {

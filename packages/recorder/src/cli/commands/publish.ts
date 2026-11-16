@@ -123,7 +123,7 @@ export async function publish(argv: string[]): Promise<number> {
   const api = process.env.VERSIONCAM_API || DEFAULT_API;
 
   try {
-    const { begun, committed } = await publishRecordings(
+    const { begun, committed, stepsRefused } = await publishRecordings(
       begin,
       filesFor(files),
       {
@@ -138,6 +138,11 @@ export async function publish(argv: string[]): Promise<number> {
     }
     for (const refusal of begun.refused) {
       process.stderr.write(`  ${refusal.clip}: ${refusal.reason}\n`);
+    }
+    for (const refusal of stepsRefused) {
+      process.stderr.write(
+        `  ${refusal.clip}: published without its steps, because version.cam refused them: ${refusal.reason}\n`,
+      );
     }
     if (reportPath) {
       writeReport(reportPath, publishedReport(api, begun, committed));
