@@ -11,6 +11,11 @@ import {
   type Failure,
 } from "../driver/reports.js";
 import {
+  readTrack,
+  trackBytes,
+  trackRenderOfPublished,
+} from "../guide/track.js";
+import {
   contentOfTimeline,
   type CheckResult,
   type ClipManifest,
@@ -67,6 +72,8 @@ export function publishedRenderConfig(
 export type RecordingFiles = {
   timeline: Uint8Array;
   targets: Uint8Array | null;
+  /** The step track, for a clip recorded with `guide: true`. */
+  guide: Uint8Array | null;
   /** By hash, for the states the service asks for. */
   states: Map<string, string>;
   failure: Uint8Array | null;
@@ -111,6 +118,7 @@ export function readClip(
       files: {
         timeline: new Uint8Array(),
         targets: null,
+        guide: null,
         states: new Map(),
         failure: picture,
       },
@@ -134,6 +142,12 @@ export function readClip(
   });
 
   const targetsHash = targets ? sha256Hex(targets) : null;
+  // The step track of a clip that asked for a guide, built as `guide`
+  // builds it, so the player on version.cam steps where the author's
+  // preview did. It describes the recording without changing how it looks,
+  // so the content hash leaves it out, as before.
+  const track = readTrack(dir, trackRenderOfPublished(renderConfig));
+  const guide = track ? trackBytes(track) : null;
   const contentHash = sha256Hex(
     Buffer.from(
       JSON.stringify({
@@ -150,6 +164,7 @@ export function readClip(
     timelineHash: sha256Hex(timelineBytes),
     timelineBytes: timelineBytes.length,
     targetsHash,
+    ...(guide ? { guideHash: sha256Hex(guide) } : {}),
     draft: timeline.meta.draft === true,
     fps: timeline.fps,
     durationFrames: timeline.durationFrames,
@@ -169,6 +184,7 @@ export function readClip(
     files: {
       timeline: timelineBytes,
       targets,
+      guide,
       states: statePaths,
       failure: null,
     },

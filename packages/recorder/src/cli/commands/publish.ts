@@ -242,6 +242,7 @@ function filesFor(files: Map<string, RecordingFiles>): PublishFiles {
     targets: async (clip) => required(of(clip).targets, `${clip}'s targets`),
     failure: async (clip) =>
       required(of(clip).failure, `${clip}'s failure picture`),
+    guide: async (clip) => required(of(clip).guide, `${clip}'s step track`),
   };
 }
 

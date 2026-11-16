@@ -135,6 +135,11 @@ export function buildGuide(
 ): Guide {
   const fps = timeline.fps;
   const timelineSteps = timeline.steps ?? [];
+  // A recording older than marks, captions or the pointer's track has none
+  // of them, and is read as having none rather than refused.
+  const marks = timeline.marks ?? [];
+  const captions = timeline.captions ?? [];
+  const pointer = timeline.pointer ?? [];
   const area = options.frameArea ?? { x: 0, y: 0, w: 1, h: 1 };
   const title = timeline.meta.title;
 
@@ -178,9 +183,7 @@ export function buildGuide(
     const down =
       step.call === "offCamera"
         ? undefined
-        : timeline.pointer.find(
-            (p) => p.kind === "down" && p.t >= t && p.t < end,
-          );
+        : pointer.find((p) => p.kind === "down" && p.t >= t && p.t < end);
 
     // Numbered once the list is final: steps can still merge below.
     const n = 0;
@@ -194,7 +197,7 @@ export function buildGuide(
 
     // The caption on screen as the step begins: the latest to start, if two
     // overlap.
-    const caption = timeline.captions
+    const caption = captions
       .filter((c) => c.t0 <= t && t < c.t1)
       .sort((a, b) => b.t0 - a.t0)[0];
     // A caption that repeats the title, or the note of the step before, says
@@ -259,7 +262,7 @@ export function buildGuide(
         : [],
     ),
   );
-  const beats = timeline.marks
+  const beats = marks
     .filter((mark) => !opened.has(mark.label))
     .map((mark, i) => ({
       label: mark.label,

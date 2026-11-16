@@ -113,6 +113,15 @@ export type RecordingManifest = {
   timelineBytes: number;
   /** The SHA-256 of `targets.json`, or null for a recording without one. */
   targetsHash: string | null;
+  /**
+   * The SHA-256 of the clip's step track, for a clip recorded with
+   * `guide: true`: the steps in words, when each happens and where each
+   * control is in the film, which version.cam's player steps through.
+   * Absent, not null, for any other clip, so a clip without a guide is
+   * described exactly as before 0.9.0. A service that does not take tracks
+   * drops the key.
+   */
+  guideHash?: string;
   /** Recorded with `--draft`: 15 frames a second, at CSS scale. */
   draft: boolean;
   fps: number;
@@ -167,6 +176,11 @@ export type PublishBeginResponse = {
   needTargets: string[];
   needFailures: string[];
   /**
+   * The clips whose step track the service wants. Absent from a service
+   * that does not take tracks, which a publish treats as asking for none.
+   */
+  needGuides?: string[];
+  /**
    * Recordings refused, by a cap or a plan. Their check results are recorded
    * all the same: a limit gates storage and renders, never the truth.
    */
@@ -208,6 +222,8 @@ export const PUBLISH_PATHS = {
     `/v1/publish/${id}/targets/${encodeURIComponent(clip)}`,
   failure: (id: string, clip: string) =>
     `/v1/publish/${id}/failure/${encodeURIComponent(clip)}`,
+  guide: (id: string, clip: string) =>
+    `/v1/publish/${id}/guide/${encodeURIComponent(clip)}`,
   commit: (id: string) => `/v1/publish/${id}/commit`,
 } as const;
 

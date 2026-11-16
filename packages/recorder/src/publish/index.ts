@@ -10,3 +10,6 @@ export * from "./protocol.js";
 export { validateTimeline } from "../core/timeline.js";
 export type { Timeline, Step, Rect, Mark, Caption } from "../core/timeline.js";
 export type { Motion, Presentation } from "../config.js";
+// The step track a publish sends for a clip with `guide: true`, as types
+// only, for whoever reads one.
+export type { Guide, GuideBeat, GuideStep } from "../guide/model.js";

@@ -48,6 +48,7 @@ const files: PublishFiles = {
   timeline: async (clip) => new TextEncoder().encode(`timeline ${clip}`),
   targets: async (clip) => new TextEncoder().encode(`targets ${clip}`),
   failure: async (clip) => new TextEncoder().encode(`failure ${clip}`),
+  guide: async (clip) => new TextEncoder().encode(`guide ${clip}`),
 };
 
 type Seen = { method: string; path: string; auth: string | null };
@@ -176,6 +177,60 @@ describe("publishing", () => {
     await expect(attempt).rejects.toBeInstanceOf(PublishRefused);
     await expect(attempt).rejects.toThrow(
       "This repository is not installed; install the App first.",
+    );
+  });
+
+  it("sends a clip's step track when the service asks for it", async () => {
+    const { fetch, seen } = service({ needGuides: ["one"] });
+    await publishRecordings(begin, files, {
+      api: "https://api.example",
+      credential: "t",
+      fetch,
+      backoffMs: [],
+    });
+    expect(seen.map((s) => `${s.method} ${s.path}`)).toEqual([
+      "POST /v1/publish/begin",
+      "PUT /v1/publish/pub1/guide/one",
+      "POST /v1/publish/pub1/commit",
+    ]);
+  });
+
+  // version.cam before it learned step tracks: its answer has no
+  // needGuides, and a publish from a version that sends tracks still goes
+  // through, sending none.
+  it("sends no track to a service that does not ask for one", async () => {
+    const { fetch, seen } = service({});
+    const { committed } = await publishRecordings(begin, files, {
+      api: "https://api.example",
+      credential: "t",
+      fetch,
+      backoffMs: [],
+    });
+    expect(seen.some((s) => s.path.includes("/guide/"))).toBe(false);
+    expect(committed.versions).toHaveLength(1);
+  });
+
+  it("passes on the service's sentence when it refuses a track", async () => {
+    const { fetch: answer } = service({ needGuides: ["one"] });
+    const fetch = (async (url: string | URL | Request, init?: RequestInit) =>
+      new URL(String(url)).pathname.includes("/guide/")
+        ? Response.json(
+            {
+              error: "The step track is larger than 64 kB.",
+              code: "too_large",
+            },
+            { status: 413 },
+          )
+        : answer(url, init)) as typeof globalThis.fetch;
+    const attempt = publishRecordings(begin, files, {
+      api: "https://api.example",
+      credential: "t",
+      fetch,
+      backoffMs: [1, 1],
+    });
+    await expect(attempt).rejects.toBeInstanceOf(PublishRefused);
+    await expect(attempt).rejects.toThrow(
+      "The step track is larger than 64 kB.",
     );
   });
 

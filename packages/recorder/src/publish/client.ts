@@ -21,6 +21,8 @@ export type PublishFiles = {
   timeline(clip: string): Promise<Uint8Array>;
   targets(clip: string): Promise<Uint8Array>;
   failure(clip: string): Promise<Uint8Array>;
+  /** The clip's step track, for a clip recorded with `guide: true`. */
+  guide(clip: string): Promise<Uint8Array>;
 };
 
 export type PublishOptions = {
@@ -87,6 +89,15 @@ export async function publishRecordings(
         call("PUT", PUBLISH_PATHS.failure(begun.publishId, clip), {
           body: await files.failure(clip),
           type: "image/png",
+        }),
+    ),
+    // A service that does not take step tracks never asks for one, and the
+    // publish goes on without: that is version.cam before it learned them.
+    ...(begun.needGuides ?? []).map(
+      (clip) => async () =>
+        call("PUT", PUBLISH_PATHS.guide(begun.publishId, clip), {
+          body: await files.guide(clip),
+          type: "application/json",
         }),
     ),
   ];

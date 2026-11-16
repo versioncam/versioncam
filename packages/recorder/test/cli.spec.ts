@@ -528,6 +528,30 @@ test.describe("the versioncam CLI", () => {
     expect(stdout).not.toContain("deleted");
   });
 
+  // A clip recorded with `guide: true` has controls.json, and its publish
+  // names the step track it would send; any other clip names none.
+  test("publish --dry-run names the step track of a clip with a guide", async () => {
+    const dir = appDirRecorded(["guided", "plain"]);
+    writeClip(dir, "guided");
+    writeClip(dir, "plain");
+    writeFileSync(
+      join(dir, ".versioncam", "recordings", "guided", "controls.json"),
+      `${JSON.stringify({ "0": { path: "/" } })}\n`,
+    );
+    const { status, stdout } = await runAsync(["publish", "--dry-run"], dir, {
+      VERSIONCAM_COMMIT: "c".repeat(40),
+      VERSIONCAM_BRANCH: "main",
+      GITHUB_REPOSITORY: "",
+    });
+    expect(status).toBe(0);
+    const begin = JSON.parse(stdout) as {
+      clips: { id: string; recording: { guideHash?: string } | null }[];
+    };
+    const byId = Object.fromEntries(begin.clips.map((c) => [c.id, c]));
+    expect(byId.guided.recording?.guideHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(byId.plain.recording).not.toHaveProperty("guideHash");
+  });
+
   test("publish asks for a credential rather than sending without one", () => {
     const dir = appDirRecorded(["passing"]);
     writeClip(dir, "passing");

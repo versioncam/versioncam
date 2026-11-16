@@ -9,6 +9,7 @@ import {
   readClip,
   sha256Hex,
 } from "./manifest.js";
+import { readTrack, trackBytes, trackRenderOf } from "../guide/track.js";
 
 const FIXTURE = resolve(
   import.meta.dirname,
@@ -202,6 +203,64 @@ describe("a recording's manifest", () => {
         "crossfadeFrames",
         "captionFadeS",
       ].sort(),
+    );
+  });
+
+  // A clip without `guide: true` has no controls.json, and its recording is
+  // described with exactly the keys a version before step tracks sent.
+  it("names no step track for a clip that did not ask for a guide", () => {
+    const read = readClip(
+      FIXTURE,
+      { id: "buttons", title: "" },
+      publishedRenderConfig(config()),
+    );
+    expect(Object.keys(read?.manifest.recording ?? {}).sort()).toEqual(
+      [
+        "contentHash",
+        "timelineHash",
+        "timelineBytes",
+        "targetsHash",
+        "draft",
+        "fps",
+        "durationFrames",
+        "viewport",
+        "states",
+        "renderConfig",
+      ].sort(),
+    );
+    expect(read?.files.guide).toBeNull();
+  });
+
+  it("names the step track of a clip with a guide, the one `guide` builds", () => {
+    const dir = copyOfFixture();
+    const before = readClip(
+      dir,
+      { id: "buttons", title: "" },
+      publishedRenderConfig(config()),
+    );
+    writeFileSync(
+      join(dir, "controls.json"),
+      `${JSON.stringify({ "0": { path: "/" } })}\n`,
+    );
+    const read = readClip(
+      dir,
+      { id: "buttons", title: "" },
+      publishedRenderConfig(config()),
+    );
+    const sent = read?.files.guide;
+    expect(sent).toBeTruthy();
+    expect(read?.manifest.recording?.guideHash).toBe(
+      sha256Hex(sent as Uint8Array),
+    );
+    // The track the author previewed with `versioncam guide`, byte for byte.
+    const built = readTrack(dir, trackRenderOf(config()));
+    expect(Buffer.from(sent as Uint8Array).equals(trackBytes(built!))).toBe(
+      true,
+    );
+    // Words about the recording, not how it looks: the content hash is the
+    // one it had without them.
+    expect(read?.manifest.recording?.contentHash).toBe(
+      before?.manifest.recording?.contentHash,
     );
   });
 

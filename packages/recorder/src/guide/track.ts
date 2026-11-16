@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Presentation, ResolvedConfig } from "../config.js";
+import type { PublishedRenderConfig } from "../publish/protocol.js";
 import { outputSize } from "../config.js";
 import type { Timeline } from "../core/timeline.js";
 import { CONTROLS_FILE, TARGETS_FILE } from "../driver/reports.js";
@@ -41,6 +42,22 @@ export function trackRenderOf(config: ResolvedConfig): TrackRender {
     output: config.output,
     presentation: config.theme.presentation,
     crossfadeFrames: config.motion.crossfadeFrames,
+  };
+}
+
+/**
+ * The same, from the render config a publish sends, which carries the
+ * config's output, presentation and motion as they are: the publish builds
+ * its track from what it tells version.cam the film is.
+ */
+export function trackRenderOfPublished(
+  render: PublishedRenderConfig,
+): TrackRender {
+  const crossfade = render.motion.crossfadeFrames;
+  return {
+    output: render.output,
+    presentation: render.theme.presentation as Presentation | null,
+    crossfadeFrames: typeof crossfade === "number" ? crossfade : 0,
   };
 }
 
