@@ -50,8 +50,11 @@ describe("playerPage", () => {
     );
     expect(html).toContain('id="bar"');
     expect(html).toContain('id="next"');
-    expect(html).toContain('id="to-play"');
-    expect(html).toContain('id="to-steps"');
+    // As version.cam's player: Next with one switch under it, and the line
+    // that says where the film came from.
+    expect(html).toContain('id="switch">Play as a video</button>');
+    expect(html).toContain("Recorded from commit abcdef0 by versioncam 0.9.0");
+    expect(html).toContain('aria-label="Do this step"');
     // No list of steps and no heading: whoever embeds it decides what is
     // around the film.
     expect(html).not.toContain("<ol");

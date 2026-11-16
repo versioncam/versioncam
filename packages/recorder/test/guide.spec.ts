@@ -329,7 +329,7 @@ test("the player plays like a video unless stepping is asked for", async ({
   expect(
     await page.locator("#film").evaluate((v: HTMLVideoElement) => v.controls),
   ).toBe(true);
-  await expect(page.getByRole("button", { name: "Press this" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Do this step" })).toBeHidden();
 });
 
 test("with ?mode=steps the player stops at every step, with the bar under the film", async ({
@@ -338,10 +338,18 @@ test("with ?mode=steps the player stops at every step, with the bar under the fi
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(`${origin}/player-webm.html?mode=steps`);
-  const mark = page.getByRole("button", { name: "Press this" });
+  const mark = page.getByRole("button", { name: "Do this step" });
   const next = page.getByRole("button", { name: "Next", exact: true });
   await expect(page.locator("#bar")).toBeVisible();
-  await expect(page.locator("#segments span")).toHaveCount(4);
+  // The hosted player's bar: Next, the switch under it, and where the file
+  // came from beside the count.
+  await expect(next).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Play as a video", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator("#bar .line")).toHaveText(
+    /^Recorded (from commit [0-9a-f]{7} )?by versioncam \S+$/,
+  );
   for (const [i, go] of ["mark", "Tab", "next", "mark"].entries()) {
     await expect(page.locator("#progress")).toHaveText(`Step ${i + 1} of 4`);
     expect(await paused(page)).toBe(true);
@@ -362,12 +370,14 @@ test("with ?mode=steps the player stops at every step, with the bar under the fi
   expect(errors).toEqual([]);
 });
 
-test("the switch plays the film, and stepping goes on from where it is", async ({
+test("the switch plays the film from its start, and steps again from the first step", async ({
   page,
 }) => {
   await page.goto(`${origin}/player-webm.html?mode=steps`);
   await expect(page.locator("#progress")).toHaveText("Step 1 of 4");
-  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Play as a video", exact: true })
+    .click();
   await expect(
     page.getByRole("button", { name: "Next", exact: true }),
   ).toBeHidden();
@@ -376,10 +386,11 @@ test("the switch plays the film, and stepping goes on from where it is", async (
       page.locator("#film").evaluate((v: HTMLVideoElement) => v.currentTime),
     )
     .toBeGreaterThan(2.5);
-  await page.getByRole("button", { name: "Steps", exact: true }).click();
-  // Not back at the start: at a step after where the film had got to.
-  await expect(page.locator("#progress")).not.toHaveText("Step 1 of 4");
-  await expect(page.locator("#progress")).toHaveText(/^Step [2-4] of 4$/);
+  // Playing, the bar says the step the film is at.
+  await expect(page.locator("#progress")).toHaveText(/^Step [1-4] of 4$/);
+  await page.getByRole("button", { name: "Step through", exact: true }).click();
+  // As version.cam's player does: from the first step, still.
+  await expect(page.locator("#progress")).toHaveText("Step 1 of 4");
   expect(await paused(page)).toBe(true);
 });
 
@@ -421,7 +432,7 @@ test("with reduced motion, the player steps from still to still", async ({
     requestAnimationFrame(watch);
   });
   await page.goto(`${origin}/player-webm.html?mode=steps`);
-  const mark = page.getByRole("button", { name: "Press this" });
+  const mark = page.getByRole("button", { name: "Do this step" });
   const next = page.getByRole("button", { name: "Next", exact: true });
   for (const [i, go] of ["mark", "Tab", "next", "mark"].entries()) {
     await expect(page.locator("#progress")).toHaveText(`Step ${i + 1} of 4`);
@@ -452,7 +463,7 @@ test("on a touch screen the player says tap, and mentions no keyboard", async ({
     const page = await context.newPage();
     await page.goto(`${origin}/player-webm.html?mode=steps`);
     await expect(page.locator("#hint")).toHaveText("Tap the mark, or Next.");
-    await page.getByRole("button", { name: "Press this" }).tap();
+    await page.getByRole("button", { name: "Do this step" }).tap();
     await expect(page.locator("#progress")).toHaveText("Step 2 of 4");
     await expect(page.locator("#hint")).toHaveText("Tap Next.");
   } finally {

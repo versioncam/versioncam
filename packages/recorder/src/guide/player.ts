@@ -12,6 +12,12 @@ import { escapeHtml, keysToGoOn, scriptJson, sentenceHtml } from "./page.js";
  * sentence and Next, and never over it: the bar takes its own room, and in
  * a frame of fixed size the film is drawn smaller to leave it.
  *
+ * It looks and behaves as version.cam's player does (its bar, its words,
+ * the phone's layout, Play as a video), because most readers meet that one
+ * and a reader should not meet two players. Where the hosted bar names the
+ * version it plays, this one says which commit and which versioncam made the
+ * file. It keeps the system's fonts, since it loads nothing from anywhere.
+ *
  * The film and the track are inside, so the file opens from a disk, a mail
  * or a phone and asks nothing of any other host. version.cam serves the same
  * player from a published track; this is the one an author can try first.
@@ -29,7 +35,11 @@ export type PlayerSources = {
 
 export function playerPage(guide: Guide, sources: PlayerSources): string {
   const film = guide.film ?? { width: 1920, height: 1080 };
-  const segments = guide.steps.map(() => "<span></span>").join("");
+  // What the hosted bar's line of provenance says, from what this file has.
+  const made =
+    guide.appCommit && guide.appCommit !== "unknown"
+      ? `Recorded from commit ${guide.appCommit.slice(0, 7)} by versioncam ${guide.recorder}`
+      : `Recorded by versioncam ${guide.recorder}`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -64,8 +74,8 @@ export function playerPage(guide: Guide, sources: PlayerSources): string {
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body {
-  margin: 0; display: flex; flex-direction: column; background: #000; color: var(--fg);
-  font: 15px/1.5 var(--sans); -webkit-text-size-adjust: 100%;
+  margin: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--fg);
+  font: 15px/1.55 var(--sans); -webkit-text-size-adjust: 100%;
 }
 button { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
@@ -75,18 +85,18 @@ button { font: inherit; color: inherit; }
    lands on the film. */
 .area { flex: 1 1 auto; min-height: 0; container-type: size; display: grid; place-items: center; }
 .stage {
-  position: relative; line-height: 0; overflow: hidden;
+  position: relative; line-height: 0; overflow: hidden; background: #000;
   width: min(100cqw, calc(100cqh * ${film.width} / ${film.height}));
   aspect-ratio: ${film.width} / ${film.height};
 }
 .stage video { display: block; width: 100%; height: 100%; }
-.catch { position: absolute; inset: 0; display: none; cursor: pointer; background: transparent; border: 0; padding: 0; }
+.catch { position: absolute; inset: 0; cursor: pointer; background: transparent; border: 0; padding: 0; }
 
 /* The mark: four corners around the control, white with a dark edge, so
    it reads on a light app and a dark one, breathing gently. The rest of
    the film dims a little. */
 .mark {
-  position: absolute; display: none; padding: 0; background: transparent; border: 0; cursor: pointer;
+  position: absolute; padding: 0; background: transparent; border: 0; cursor: pointer;
   box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.22);
   animation: arrive 0.35s ease-out;
 }
@@ -103,56 +113,65 @@ button { font: inherit; color: inherit; }
 @keyframes breathe { 50% { transform: translate(var(--x), var(--y)); } }
 @keyframes arrive { from { opacity: 0; } }
 
+/* The end: a plate over the last frame, and the two ways on. */
 .end {
-  position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
-  padding: 16px; background: rgba(0, 0, 0, 0.72); line-height: 1.4;
-}
-.end button {
-  min-height: 36px; padding: 10px 14px; cursor: pointer; background: #fff; color: #000; border: 1px solid #fff;
-  font: 11px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase;
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  flex-wrap: wrap; gap: 10px; padding: 16px; background: rgba(0, 0, 0, 0.72); line-height: 1.4;
 }
 
-/* The bar, only when stepping was asked for: a segment a step, what to do
-   now, the switch between playing and stepping, and Next. */
-.bar { display: none; flex: none; background: var(--panel); border-top: 1px solid var(--line); padding: 10px 16px 12px; }
-.with-bar .bar { display: block; }
-.segments { display: flex; gap: 4px; margin-bottom: 10px; }
-.segments span { flex: 1; height: 2px; background: var(--line); transition: background 0.3s; }
-.segments span.done { background: var(--fg); }
-.segments span.here { background: var(--dim); }
-.row { display: flex; gap: 12px 16px; align-items: center; }
-.told { flex: 1 1 auto; min-width: 0; }
-.label { margin: 0; font: 11px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
-.say { margin: 4px 0 0; font-size: 17px; line-height: 1.4; overflow-wrap: anywhere; transition: opacity 0.25s; }
-.say.fading { opacity: 0; }
-.played .say { opacity: 0.5; }
-.say strong { font-weight: 600; }
-.say-note { margin: 2px 0 0; font-size: 14px; color: var(--soft); }
-.hint { margin: 4px 0 0; font-size: 13px; color: var(--dim); }
-.actions { flex: none; display: flex; gap: 10px; align-items: center; }
-.switch { display: inline-flex; border: 1px solid var(--line); }
-.switch button, .next {
-  min-height: 36px; padding: 8px 12px; cursor: pointer; background: none; border: 0;
-  font: 11px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim);
+/* Buttons: the solid one moves forward, the quiet one is the other way. */
+.btn {
+  min-height: 36px; padding: 10px 14px; cursor: pointer; border-radius: 0;
+  font: 11px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase;
 }
-.switch button + button { border-left: 1px solid var(--line); }
-.switch button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
-.next { min-width: 76px; background: var(--fg); color: var(--bg); border: 1px solid var(--fg); }
-.next:disabled { background: transparent; color: var(--dim); border-color: var(--line); cursor: default; }
-.next[hidden] { display: none; }
+.btn.solid { background: var(--fg); color: var(--bg); border: 1px solid var(--fg); }
+.btn.solid:hover:not(:disabled) { background: var(--soft); border-color: var(--soft); }
+.btn.solid:disabled { background: transparent; color: var(--dim); border-color: var(--line); cursor: default; }
+.btn.quiet { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+.btn.quiet:hover { border-color: var(--fg); }
+.end .btn.solid { background: #fff; color: #000; border-color: #fff; }
+.end .btn.quiet { color: #fff; border-color: rgba(255, 255, 255, 0.55); }
+
+/* The bar, only when stepping was asked for: what to do now on the left,
+   Next with the switch under it on the right, always in the same place,
+   under the film and never over it. It keeps one height, 112 pixels, and
+   160 in a frame under 520 wide, so a frame can be sized for it. */
+.bar {
+  display: none; flex: none; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 16px; align-items: start;
+  min-height: 112px; padding: 12px 16px; background: var(--bg); border-top: 1px solid var(--line);
+}
+.with-bar .bar { display: grid; }
+/* A typing step quotes all it typed, which can run to a paragraph: the
+   words scroll in the bar rather than push the film out of the frame. */
+.told { min-width: 0; max-height: 40vh; overflow-y: auto; }
+.head { margin: 0; display: flex; gap: 12px; align-items: baseline; justify-content: space-between; min-height: 15px; }
+.count { font: 11px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); white-space: nowrap; }
+.line {
+  font: 11px/1.4 var(--mono); letter-spacing: 0.04em; color: var(--dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+.say { margin: 6px 0 0; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; transition: opacity 0.18s; }
+.say.fading { opacity: 0; }
+.say strong { font-weight: 500; }
+.note { margin: 4px 0 0; font-size: 14px; line-height: 1.45; color: var(--soft); overflow-wrap: anywhere; }
+.hint { margin: 4px 0 0; font-size: 13px; line-height: 1.4; color: var(--dim); }
+.controls { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.playing .next, .playing .hint { display: none; }
+[hidden] { display: none !important; }
+/* A key, drawn as the cap a reader looks for on the keyboard. */
 kbd {
   font: 0.82em/1 var(--mono); padding: 2px 6px 3px; white-space: nowrap;
-  border: 1px solid var(--line); border-bottom-width: 2px; background: var(--bg);
+  border: 1px solid var(--line); border-bottom-width: 2px; background: var(--panel); color: var(--fg);
 }
-/* A narrow frame: the switch and Next under the words. */
-@media (max-width: 560px) {
-  .row { flex-direction: column; align-items: stretch; }
-  .actions { justify-content: space-between; }
-  .say { font-size: 16px; }
+/* A narrow frame: Next and the switch drop below the words, side by side. */
+@media (max-width: 519px) {
+  .bar { grid-template-columns: minmax(0, 1fr); padding: 10px 14px; min-height: 160px; }
+  .controls { flex-direction: row; }
+  .controls .btn { flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .mark, .mark i { animation: none; }
-  .say, .segments span { transition: none; }
+  .say { transition: none; }
 }
 </style>
 </head>
@@ -162,27 +181,24 @@ kbd {
     <video id="film" width="${film.width}" height="${film.height}" controls muted playsinline preload="auto" aria-label="${escapeHtml(guide.title)}">
       <source src="${escapeHtml(sources.film)}" type="${sources.type}">
     </video>
-    <button class="catch" id="catch" type="button" aria-label="Go on" tabindex="-1"></button>
-    <button class="mark" id="mark" type="button" aria-label="Press this"><i></i><i></i><i></i><i></i></button>
-    <div class="end" id="end"><button type="button" id="again">Step through again</button></div>
+    <button class="catch" id="catch" type="button" aria-label="Go on" tabindex="-1" hidden></button>
+    <button class="mark" id="mark" type="button" aria-label="Do this step" hidden><i></i><i></i><i></i><i></i></button>
+    <div class="end" id="end" hidden>
+      <button type="button" class="btn solid" id="again">Step through again</button>
+      <button type="button" class="btn quiet" id="watch">Play as a video</button>
+    </div>
   </div>
 </main>
 <section class="bar" id="bar" aria-label="Steps">
-  <div class="segments" id="segments" aria-hidden="true">${segments}</div>
-  <div class="row">
-    <div class="told" id="told" aria-live="polite">
-      <p class="label" id="progress"></p>
-      <p class="say" id="say"></p>
-      <p class="say-note" id="say-note" hidden></p>
-      <p class="hint" id="hint" hidden></p>
-    </div>
-    <div class="actions">
-      <div class="switch" role="group" aria-label="Mode">
-        <button type="button" id="to-play" aria-pressed="false">Play</button>
-        <button type="button" id="to-steps" aria-pressed="true">Steps</button>
-      </div>
-      <button type="button" class="next" id="next" aria-keyshortcuts="ArrowRight">Next</button>
-    </div>
+  <div class="told" id="told" aria-live="polite">
+    <p class="head"><span class="count" id="progress"></span><span class="line">${escapeHtml(made)}</span></p>
+    <p class="say" id="say"></p>
+    <p class="note" id="say-note" hidden></p>
+    <p class="hint" id="hint" hidden></p>
+  </div>
+  <div class="controls">
+    <button type="button" class="btn solid next" id="next" aria-keyshortcuts="ArrowRight">Next</button>
+    <button type="button" class="btn quiet switch" id="switch">Play as a video</button>
   </div>
 </section>
 <script type="application/json" id="guide">${scriptJson(guide)}</script>
@@ -205,15 +221,12 @@ kbd {
   const mark = $("mark");
   const catcher = $("catch");
   const end = $("end");
-  const told = $("told");
   const say = $("say");
-  const sayNote = $("say-note");
-  const progress = $("progress");
+  const note = $("say-note");
+  const count = $("progress");
   const hint = $("hint");
-  const nextButton = $("next");
-  const toPlay = $("to-play");
-  const toSteps = $("to-steps");
-  const segments = [...$("segments").children];
+  const next = $("next");
+  const flip = $("switch");
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   // A phone or a tablet: no keyboard to mention, and the mark is tapped.
   const touch = matchMedia("(pointer: coarse)");
@@ -226,9 +239,11 @@ kbd {
   // the clip has steps. Without it this is a plain player, as any embed.
   const asked = new URLSearchParams(location.search).get("mode") === "steps";
   let mode = "play";
-  let next = 0; // the index in stops of the stop the film is playing towards
+  let ahead = 0; // the index in stops of the stop the film is playing towards
   let waiting = null; // the stop the film is paused at
+  let shown = 0; // while playing with the bar, the step the bar shows
   let resumeWhenSeen = false;
+  let focusMark = false;
 
   // The film's play() promise is rejected when a pause comes before the play
   // has started, which a quick second press does while the film is still
@@ -243,8 +258,8 @@ kbd {
     }
   }
   function current(t) {
-    let found = null;
-    for (const step of stops) if (step.t <= t + 0.001) found = step;
+    let found = 0;
+    for (const step of stops) if (step.t <= t + 0.001) found = step.n;
     return found;
   }
   function stopAt(step) {
@@ -253,18 +268,12 @@ kbd {
     const at = step.press !== undefined ? step.press : step.t;
     return Math.max(0, Math.floor(at * FPS + 1e-6) / FPS - 1 / FPS);
   }
-  function showSegments(upTo) {
-    segments.forEach((span, i) => {
-      span.classList.toggle("done", i < upTo);
-      span.classList.toggle("here", mode === "steps" && i === upTo && waiting !== null);
-    });
-  }
   // A new instruction fades in rather than jumping, unless motion is unwelcome.
-  function tell(html, note) {
+  function tell(html, words) {
     const show = () => {
       say.innerHTML = html;
-      sayNote.textContent = note || "";
-      sayNote.hidden = !note;
+      note.textContent = words || "";
+      note.hidden = !words;
     };
     if (still.matches) { show(); return; }
     say.classList.add("fading");
@@ -282,24 +291,31 @@ kbd {
     return "Click Next, or press the right arrow key.";
   }
 
+  // The mark goes on once the film shows the stop's frame, never over a
+  // frame on the way there.
+  function showMark() {
+    const there = waiting && Math.abs(film.currentTime - stopAt(waiting)) < 0.5 / FPS;
+    mark.hidden = !(there && waiting.hotspot && film.readyState >= 2 && !film.seeking);
+    if (!mark.hidden && focusMark) {
+      focusMark = false;
+      mark.focus({ preventScroll: true });
+    }
+  }
+
   // Checked on every animation frame, a frame and a half ahead: the film is
   // paused before it reaches the stop and set on it, so the frame after the
-  // stop, the one where the step has already acted, never shows. While it
-  // plays with the bar shown, the bar follows the film.
+  // stop, the one where the step has already acted, never shows. Playing
+  // with the bar shown, the bar says the step the film is at.
   function tick() {
     const t = film.currentTime;
-    if (mode === "steps" && !waiting && next < stops.length && t >= stopAt(stops[next]) - 1.5 / FPS) {
-      wait(stops[next]);
+    if (mode === "steps" && !waiting && stops[ahead] && t >= stopAt(stops[ahead]) - 1.5 / FPS) {
+      wait(stops[ahead]);
     } else if (mode === "play" && document.body.classList.contains("with-bar")) {
-      const step = current(t);
-      const n = step ? step.n : 0;
-      if (told.dataset.n !== String(n)) {
-        told.dataset.n = String(n);
-        progress.textContent = step ? "Step " + n + " of " + stops.length : stops.length + " steps";
-        say.innerHTML = step ? sentences[n] : "";
-        sayNote.textContent = (step && step.note) || "";
-        sayNote.hidden = !(step && step.note);
-        showSegments(n);
+      const n = current(t);
+      if (n !== shown) {
+        shown = n;
+        count.textContent = n ? "Step " + n + " of " + stops.length : "";
+        say.innerHTML = n ? sentences[n] : "";
       }
     }
     requestAnimationFrame(tick);
@@ -309,57 +325,55 @@ kbd {
     film.pause();
     film.currentTime = stopAt(step);
     waiting = step;
-    next = stops.indexOf(step);
-    told.classList.remove("played");
+    ahead = stops.indexOf(step);
+    count.textContent = "Step " + step.n + " of " + stops.length;
     tell(sentences[step.n], step.note);
-    progress.textContent = "Step " + step.n + " of " + stops.length;
     hint.innerHTML = hintFor(step);
     hint.hidden = false;
-    nextButton.disabled = false;
-    catcher.style.display = "block";
-    end.style.display = "none";
-    showSegments(next);
-    // Focus follows a viewer who uses the keyboard, so Enter or Space presses
-    // the mark, or Next where there is no mark.
-    const using = document.activeElement && document.activeElement !== document.body;
+    next.disabled = false;
+    catcher.hidden = false;
+    end.hidden = true;
     if (step.hotspot) {
-      // A few pixels of room around the control, so the corners do not cover
-      // its edge, whatever size the film is shown at.
+      // A few pixels of room around the control, so the corners do not
+      // cover its edge, whatever size the film is drawn at.
       const at = (fraction, px) => "calc(" + fraction * 100 + "% + " + px + "px)";
       mark.style.left = at(step.hotspot.x, -4);
       mark.style.top = at(step.hotspot.y, -4);
       mark.style.width = at(step.hotspot.w, 8);
       mark.style.height = at(step.hotspot.h, 8);
-      mark.style.display = "block";
-      if (using) mark.focus({ preventScroll: true });
-    } else {
-      mark.style.display = "none";
-      if (using) nextButton.focus({ preventScroll: true });
     }
+    // Focus follows a viewer who uses the keyboard, so Enter or Space
+    // presses the mark, or Next where there is no mark. The mark can take
+    // it only once it shows, when the film is on the stop's frame.
+    const using = document.activeElement && document.activeElement !== document.body;
+    focusMark = Boolean(using && step.hotspot);
+    if (using && !step.hotspot) next.focus({ preventScroll: true });
+    showMark();
   }
 
   function goOn() {
     if (mode !== "steps" || !waiting) return;
     waiting = null;
-    next += 1;
-    mark.style.display = "none";
-    catcher.style.display = "none";
-    showSegments(next);
-    told.classList.add("played");
-    if (!stops[next]) {
-      told.classList.remove("played");
+    focusMark = false;
+    ahead += 1;
+    // The mark goes, and the focus with it to the page, which would lose a
+    // keyboard's place: Next, always there, holds it until the next stop
+    // gives it back to that stop's mark.
+    if (document.activeElement === mark) next.focus({ preventScroll: true });
+    mark.hidden = true;
+    catcher.hidden = true;
+    if (!stops[ahead]) {
+      count.textContent = "Done";
       tell("That was the last step.");
-      progress.textContent = "Done";
       hint.hidden = true;
-      nextButton.disabled = true;
+      next.disabled = true;
     }
-    // With reduced motion asked for, the film does not play between stops:
-    // it goes from still to still. The next stop's frame, just before the
-    // next step acts, shows what this one did; after the last, the film's
-    // last frame does.
+    // Still to still under reduced motion: the next stop's frame, just
+    // before the next step acts, shows what this one did; after the last,
+    // the film's last frame does.
     if (still.matches) {
-      if (stops[next]) {
-        wait(stops[next]);
+      if (stops[ahead]) {
+        wait(stops[ahead]);
       } else {
         film.currentTime = Math.max(0, guide.duration - 0.5 / FPS);
         finish();
@@ -374,38 +388,42 @@ kbd {
   function onNext() {
     if (mode !== "steps") return;
     if (waiting) goOn();
-    else if (next < stops.length) wait(stops[next]);
+    else if (stops[ahead]) wait(stops[ahead]);
   }
 
+  // The end: a plate over the last frame, and the two ways on.
   function finish() {
     if (mode !== "steps") return;
-    end.style.display = "flex";
-    $("again").focus({ preventScroll: true });
+    end.hidden = false;
+    end.querySelector("button").focus({ preventScroll: true });
   }
 
-  // Playing: the film with its own controls, the bar following it. Stepping:
-  // from the next step after where the film is, or the first.
+  // Playing: the film from its start with its own controls, the bar saying
+  // the step the film is at. Stepping: from the first stop, still, so
+  // nothing moves until the viewer goes on.
   function setMode(to) {
     mode = to;
     waiting = null;
+    ahead = 0;
+    shown = 0;
     resumeWhenSeen = false;
-    mark.style.display = "none";
-    catcher.style.display = "none";
-    end.style.display = "none";
-    toPlay.setAttribute("aria-pressed", String(to === "play"));
-    toSteps.setAttribute("aria-pressed", String(to === "steps"));
+    focusMark = false;
+    mark.hidden = true;
+    catcher.hidden = true;
+    end.hidden = true;
+    document.body.classList.toggle("playing", to === "play");
     film.controls = to === "play";
-    nextButton.hidden = to !== "steps";
-    hint.hidden = true;
-    told.classList.remove("played");
-    delete told.dataset.n;
+    flip.textContent = to === "play" ? "Step through" : "Play as a video";
     if (to === "play") {
+      count.textContent = "";
+      say.innerHTML = "";
+      note.hidden = true;
+      hint.hidden = true;
+      film.currentTime = 0;
       play();
       return;
     }
-    const t = film.ended ? 0 : film.currentTime;
-    const ahead = stops.find((step) => stopAt(step) >= t - 0.5 / FPS) || stops[0];
-    wait(ahead);
+    if (stops[0]) wait(stops[0]);
   }
 
   if (asked && stops.length > 0) {
@@ -413,12 +431,19 @@ kbd {
     setMode("steps");
   }
 
-  toPlay.addEventListener("click", () => setMode("play"));
-  toSteps.addEventListener("click", () => setMode("steps"));
-  nextButton.addEventListener("click", onNext);
+  next.addEventListener("click", onNext);
   mark.addEventListener("click", (event) => { event.stopPropagation(); goOn(); });
   catcher.addEventListener("click", goOn);
-  $("again").addEventListener("click", () => { film.currentTime = 0; setMode("steps"); });
+  flip.addEventListener("click", () => setMode(mode === "play" ? "steps" : "play"));
+  $("again").addEventListener("click", () => setMode("steps"));
+  $("watch").addEventListener("click", () => setMode("play"));
+  // A seek asked for before the film has loaded anything is dropped: the
+  // first stop, set as the page opens, is set again once it can be.
+  film.addEventListener("loadedmetadata", () => {
+    if (waiting) film.currentTime = stopAt(waiting);
+  });
+  film.addEventListener("seeked", showMark);
+  film.addEventListener("loadeddata", showMark);
   document.addEventListener("keydown", (event) => {
     if (mode !== "steps" || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === "ArrowRight") { event.preventDefault(); onNext(); return; }
