@@ -1103,6 +1103,13 @@ function embedText(
       answer.embed.gitbook ?? null,
     ],
   ];
+  // Then every snippet the CLI has no name for, with the sentence
+  // version.cam gives it, so a new kind reaches the terminal as it is.
+  for (const extra of answer.embed.more ?? []) {
+    if (typeof extra?.label === "string" && typeof extra.snippet === "string") {
+      snippets.push([plainLine(extra.label), extra.snippet]);
+    }
+  }
   const lines = [`${plainLine(answer.clip)}, at ${plainLine(answer.url)}`];
   for (const [what, snippet] of snippets) {
     if (snippet) lines.push("", `${what}:`, plain(snippet));

@@ -140,6 +140,12 @@ export type ClipDetail = {
    * JSX, for an MDX page, and `gitbook` the block of version.cam's GitBook
    * integration as Git Sync writes it; version.cam gives them since
    * 2026-11, and an older answer has neither.
+   *
+   * `more` is every other snippet, each with the sentence that says what it
+   * is for, in the order to show them: the CLI prints whatever is there, so
+   * a kind of snippet version.cam starts giving (the player stepping
+   * through a clip with steps, say) reaches the terminal without a new
+   * version of the CLI. An older answer has none.
    */
   embed: {
     script: string;
@@ -148,6 +154,7 @@ export type ClipDetail = {
     video: string | null;
     markdown: string;
     gitbook?: string;
+    more?: { label: string; snippet: string }[];
   } | null;
   /** Signed for an hour on a private project, the GIF's too; null as `embed` is. */
   files: {

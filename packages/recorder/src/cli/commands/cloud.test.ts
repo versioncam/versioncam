@@ -1332,6 +1332,43 @@ describe("versioncam cloud embed", () => {
     );
   });
 
+  // A kind of snippet version.cam starts giving reaches the terminal with
+  // the sentence it comes with, after the six the CLI knows by name.
+  it("prints every further snippet version.cam gives, with its own sentence", async () => {
+    const embed = fake.clip.embed!;
+    embed.more = [
+      {
+        label:
+          "The player, stepping through the clip, for a page that runs scripts",
+        snippet: `<version-cam src="${CLIPS}/add-a-book" mode="steps"></version-cam>`,
+      },
+      {
+        label: "The steps as text, for an article",
+        snippet: `${CLIPS}/add-a-book/steps.md`,
+      },
+    ];
+    try {
+      const pc = machine(fake);
+      pc.signIn();
+      pc.clone("git@github.com:acme/app.git");
+      const { code, out } = await pc.run("embed", "add-a-book");
+      expect(code).toBe(0);
+      expect(out).toContain(
+        `${embed.gitbook}\n` +
+          "\n" +
+          "The player, stepping through the clip, for a page that runs scripts:\n" +
+          `<version-cam src="${CLIPS}/add-a-book" mode="steps"></version-cam>\n` +
+          "\n" +
+          "The steps as text, for an article:\n" +
+          `${CLIPS}/add-a-book/steps.md\n` +
+          "\n" +
+          "Files:\n",
+      );
+    } finally {
+      delete embed.more;
+    }
+  });
+
   it("says plainly that a clip nothing of which has passed has no version to embed", async () => {
     // `checkout` broke before any version of it passed: the API answers
     // its embed and its files as null.
