@@ -142,7 +142,8 @@ jobs:
   # a stop that does not work fails the job. It asserts no bytes against the
   # build job, because Windows rasterises text its own way, and it holds no
   # credential and hands nothing on. One command to a `run:`: in PowerShell a
-  # step reports the exit code of its last command only.
+  # step reports the exit code of its last command only. Of the integration
+  # suite it runs one file, named at its step.
   windows:
     runs-on: windows-2025
     timeout-minutes: 30
@@ -219,6 +220,19 @@ jobs:
         run: node .github/scripts/exit-stops-server.mjs 5199
       - name: The server went with it
         run: node .github/scripts/port-free.mjs 5199
+
+      # The one file of the integration suite that runs here: a login hook
+      # beside a replay, where `open` signs in on a load of its own and films
+      # a second one. Which request reaches the recorder first is a matter of
+      # the machine, and until this ran here Windows had not been asked. The
+      # file starts its own two servers on 127.0.0.1 and compares no pixels,
+      # so nothing in it depends on how Windows draws text. Playwright is
+      # called directly, because the package's script reaches it through
+      # `env`, which PowerShell does not have, and the filter has no slash
+      # in it, so it matches a path written either way.
+      - name: A login hook beside a replay
+        working-directory: packages/recorder
+        run: npx playwright test -c test/playwright.config.ts deployed.spec
 
       # What each stop said, which a green job does not show.
       - name: How each server stopped
