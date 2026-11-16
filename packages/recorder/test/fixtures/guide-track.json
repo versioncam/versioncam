@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "clipId": "01-create-a-shipment",
+  "title": "Create a shipment",
+  "recorder": "0.9.0",
+  "appCommit": "5bcf8c5",
+  "duration": 7.083333333333333,
+  "fps": 60,
+  "film": {
+    "width": 1920,
+    "height": 1200
+  },
+  "start": {
+    "path": "/"
+  },
+  "steps": [
+    {
+      "n": 1,
+      "step": 3,
+      "call": "typeInto",
+      "sentence": "Type \"Mira Halloran\" into **Recipient**.",
+      "t": 0.4166666666666667,
+      "press": 1.2872716012002219,
+      "text": "Mira Halloran",
+      "control": {
+        "role": "textbox",
+        "name": "Recipient",
+        "label": "Recipient"
+      },
+      "box": {
+        "x": 61,
+        "y": 205,
+        "w": 298,
+        "h": 42.5
+      },
+      "hotspot": {
+        "x": 0.04765625,
+        "y": 0.25625,
+        "w": 0.2328125,
+        "h": 0.053125
+      },
+      "crop": "steps/01.png"
+    },
+    {
+      "n": 2,
+      "step": 5,
+      "call": "typeInto",
+      "sentence": "Type \"Reykjavík\" into **Destination**.",
+      "t": 2.3,
+      "press": 2.8359656532147044,
+      "text": "Reykjavík",
+      "control": {
+        "role": "textbox",
+        "name": "Destination",
+        "label": "Destination"
+      },
+      "box": {
+        "x": 61,
+        "y": 284,
+        "w": 298,
+        "h": 42.5
+      },
+      "hotspot": {
+        "x": 0.04765625,
+        "y": 0.355,
+        "w": 0.2328125,
+        "h": 0.053125
+      },
+      "crop": "steps/02.png"
+    },
+    {
+      "n": 3,
+      "step": 7,
+      "call": "click",
+      "sentence": "Click **Create shipment**.",
+      "t": 3.716666666666667,
+      "press": 4.282195855153943,
+      "control": {
+        "role": "button",
+        "name": "Create shipment",
+        "label": "Create shipment"
+      },
+      "box": {
+        "x": 61,
+        "y": 342.5,
+        "w": 143.453125,
+        "h": 40.5
+      },
+      "hotspot": {
+        "x": 0.04765625,
+        "y": 0.428125,
+        "w": 0.11207275390625,
+        "h": 0.050625
+      },
+      "crop": "steps/03.png"
+    }
+  ],
+  "beats": [
+    {
+      "label": "shipment created",
+      "caption": "Shipment created",
+      "t": 4.983333333333333,
+      "frame": 305,
+      "image": "beats/01.png"
+    }
+  ]
+}
