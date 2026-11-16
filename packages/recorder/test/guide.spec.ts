@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { createReadStream, readFileSync, statSync } from "node:fs";
+import {
+  createReadStream,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -9,6 +14,8 @@ import { clip, runClip } from "../src/driver/clip.js";
 import { launchBrowser } from "../src/driver/launch.js";
 import type { RecordingSession } from "../src/driver/session.js";
 import { renderRecording } from "../src/render/render.js";
+import type { Guide } from "../src/guide/model.js";
+import { playerPage } from "../src/guide/player.js";
 import { readTrack, trackRenderOf } from "../src/guide/track.js";
 import { writeGuide } from "../src/guide/write.js";
 import type { ResolvedConfig } from "../src/config.js";
@@ -41,7 +48,7 @@ function serve(root: string): Promise<Server> {
     const path = normalize(
       new URL(req.url ?? "/", "http://x").pathname,
     ).replace(/^(\.\.[/\\])+/, "");
-    const file = join(root, path === "/" ? "index.html" : path);
+    const file = join(root, path === "/" ? "preview.html" : path);
     let size: number;
     try {
       size = statSync(file).size;
@@ -110,6 +117,18 @@ test.beforeAll(async () => {
     await browser.close();
   }
   ({ out } = await writeGuide(config, signingIn.id));
+  // The player as `guide` writes it carries the mp4, which the Chromium
+  // these tests drive does not play; the same player around the WebM does.
+  const track = JSON.parse(
+    readFileSync(join(out, "guide.json"), "utf8"),
+  ) as Guide;
+  writeFileSync(
+    join(out, "player-webm.html"),
+    playerPage(track, {
+      film: `data:video/webm;base64,${readFileSync(join(out, "film.webm")).toString("base64")}`,
+      type: "video/webm",
+    }),
+  );
   server = await serve(out);
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -300,3 +319,162 @@ for (const width of [375, 1440]) {
     expect(await height()).toBe(before);
   });
 }
+
+// The player: the film alone unless stepping is asked for, as any embed.
+test("the player plays like a video unless stepping is asked for", async ({
+  page,
+}) => {
+  await page.goto(`${origin}/player-webm.html`);
+  await expect(page.locator("#bar")).toBeHidden();
+  expect(
+    await page.locator("#film").evaluate((v: HTMLVideoElement) => v.controls),
+  ).toBe(true);
+  await expect(page.getByRole("button", { name: "Press this" })).toBeHidden();
+});
+
+test("with ?mode=steps the player stops at every step, with the bar under the film", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(`${origin}/player-webm.html?mode=steps`);
+  const mark = page.getByRole("button", { name: "Press this" });
+  const next = page.getByRole("button", { name: "Next", exact: true });
+  await expect(page.locator("#bar")).toBeVisible();
+  await expect(page.locator("#segments span")).toHaveCount(4);
+  for (const [i, go] of ["mark", "Tab", "next", "mark"].entries()) {
+    await expect(page.locator("#progress")).toHaveText(`Step ${i + 1} of 4`);
+    expect(await paused(page)).toBe(true);
+    if (go === "mark") await mark.click();
+    else if (go === "next") await next.click();
+    else await page.keyboard.press(go);
+  }
+  await expect(page.locator("#progress")).toHaveText("Done");
+  await expect(
+    page.getByRole("button", { name: "Step through again" }),
+  ).toBeVisible({ timeout: 15_000 });
+  // The bar takes its own room: it never covers the film.
+  const film = await page.locator("#stage").boundingBox();
+  const bar = await page.locator("#bar").boundingBox();
+  expect((film?.y ?? 0) + (film?.height ?? 0)).toBeLessThanOrEqual(
+    (bar?.y ?? 0) + 0.5,
+  );
+  expect(errors).toEqual([]);
+});
+
+test("the switch plays the film, and stepping goes on from where it is", async ({
+  page,
+}) => {
+  await page.goto(`${origin}/player-webm.html?mode=steps`);
+  await expect(page.locator("#progress")).toHaveText("Step 1 of 4");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Next", exact: true }),
+  ).toBeHidden();
+  await expect
+    .poll(() =>
+      page.locator("#film").evaluate((v: HTMLVideoElement) => v.currentTime),
+    )
+    .toBeGreaterThan(2.5);
+  await page.getByRole("button", { name: "Steps", exact: true }).click();
+  // Not back at the start: at a step after where the film had got to.
+  await expect(page.locator("#progress")).not.toHaveText("Step 1 of 4");
+  await expect(page.locator("#progress")).toHaveText(/^Step [2-4] of 4$/);
+  expect(await paused(page)).toBe(true);
+});
+
+test("a fast double press in the player leaves no error behind", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  await page.goto(`${origin}/player-webm.html?mode=steps`);
+  await expect(page.locator("#progress")).toHaveText("Step 1 of 4");
+  // As for the preview: the play has to begin while the film is seeking.
+  await page.evaluate(() => {
+    for (let i = 0; i < 4; i += 1) {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+    }
+  });
+  await expect(page.locator("#progress")).toHaveText("Step 3 of 4");
+  await page.waitForTimeout(500);
+  expect(errors).toEqual([]);
+});
+
+test("with reduced motion, the player steps from still to still", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => {
+    const seen = { played: false };
+    (window as unknown as { __seen: typeof seen }).__seen = seen;
+    const watch = () => {
+      const film = document.getElementById("film") as HTMLVideoElement | null;
+      if (film && !film.paused) seen.played = true;
+      requestAnimationFrame(watch);
+    };
+    requestAnimationFrame(watch);
+  });
+  await page.goto(`${origin}/player-webm.html?mode=steps`);
+  const mark = page.getByRole("button", { name: "Press this" });
+  const next = page.getByRole("button", { name: "Next", exact: true });
+  for (const [i, go] of ["mark", "Tab", "next", "mark"].entries()) {
+    await expect(page.locator("#progress")).toHaveText(`Step ${i + 1} of 4`);
+    if (go === "mark") await mark.click();
+    else if (go === "next") await next.click();
+    else await page.keyboard.press(go);
+  }
+  await expect(
+    page.getByRole("button", { name: "Step through again" }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { __seen: { played: boolean } }).__seen.played,
+    ),
+  ).toBe(false);
+});
+
+test("on a touch screen the player says tap, and mentions no keyboard", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto(`${origin}/player-webm.html?mode=steps`);
+    await expect(page.locator("#hint")).toHaveText("Tap the mark, or Next.");
+    await page.getByRole("button", { name: "Press this" }).tap();
+    await expect(page.locator("#progress")).toHaveText("Step 2 of 4");
+    await expect(page.locator("#hint")).toHaveText("Tap Next.");
+  } finally {
+    await context.close();
+  }
+});
+
+// A plain iframe of fixed size: the film is drawn smaller to leave the bar
+// its room, and nothing scrolls.
+test("in a small fixed frame the player draws the film smaller for the bar", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 360 });
+  await page.goto(`${origin}/player-webm.html?mode=steps`);
+  await expect(page.locator("#progress")).toHaveText("Step 1 of 4");
+  const film = await page.locator("#stage").boundingBox();
+  const bar = await page.locator("#bar").boundingBox();
+  expect((bar?.y ?? 0) + (bar?.height ?? 0)).toBeLessThanOrEqual(360.5);
+  expect((film?.y ?? 0) + (film?.height ?? 0)).toBeLessThanOrEqual(
+    (bar?.y ?? 0) + 0.5,
+  );
+  expect(
+    await page.evaluate(() => document.documentElement.scrollHeight),
+  ).toBeLessThanOrEqual(360);
+});

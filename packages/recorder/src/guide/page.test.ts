@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Guide } from "./model.js";
-import { guidePage, sentenceHtml } from "./page.js";
+import { previewPage, sentenceHtml } from "./page.js";
 
 describe("sentenceHtml", () => {
   it("bolds the name and escapes the rest", () => {
@@ -71,7 +71,7 @@ function threeSteps(): Guide {
   };
 }
 
-describe("guidePage", () => {
+describe("previewPage", () => {
   const sources = {
     film: "film.mp4",
     picture: (path: string) => path,
@@ -82,30 +82,30 @@ describe("guidePage", () => {
   };
 
   it("gives every picture its size, so the page keeps its place before they load", () => {
-    const html = guidePage(threeSteps(), sources);
+    const html = previewPage(threeSteps(), sources);
     expect(html).toContain('src="steps/01.png" width="960" height="540"');
     expect(html).toContain('src="beats/01.png" width="1920" height="1080"');
     // Without sizes, no attributes rather than wrong ones.
     expect(
-      guidePage(threeSteps(), { ...sources, size: undefined }),
+      previewPage(threeSteps(), { ...sources, size: undefined }),
     ).not.toMatch(/src="steps\/01\.png" width=/);
   });
 
   it("makes every step a stop: a segment each, and Try it with no click at all", () => {
-    const html = guidePage(threeSteps(), sources);
+    const html = previewPage(threeSteps(), sources);
     const segments = /<div class="segments"[^>]*>(.*?)<\/div>/.exec(html)?.[1];
     expect(segments?.match(/<span><\/span>/g)).toHaveLength(3);
     expect(html).toContain('<button type="button" class="next" id="next"');
 
     const keysOnly = threeSteps();
     keysOnly.steps = keysOnly.steps.slice(1);
-    expect(guidePage(keysOnly, sources)).toMatch(
+    expect(previewPage(keysOnly, sources)).toMatch(
       /id="try" aria-pressed="false">Try it/,
     );
   });
 
   it("draws a key as a key cap, and lets only a single key go on", () => {
-    const html = guidePage(threeSteps(), sources);
+    const html = previewPage(threeSteps(), sources);
     expect(html).toContain("Press <kbd>Esc</kbd>.");
     expect(html).toContain("Click <strong>Templates</strong>.");
     const keys = JSON.parse(

@@ -3,14 +3,18 @@ import type { Guide, GuideBeat, GuideStep } from "./model.js";
 import { keyName } from "./sentences.js";
 
 /**
- * The guide as one HTML page: the film, the steps beside it, and Try it, a
- * click-through in which the film stops at each control and waits for the
- * viewer to press it.
+ * The author's preview of a guide, `preview.html`: the film, the steps
+ * beside it, and Try it, a click-through in which the film stops at each
+ * control and waits for the viewer to press it.
+ *
+ * It is for whoever wrote the clip, to check the words and the pictures
+ * before using them. Readers get one of the guide's two pieces instead: the
+ * player (`player.ts`), which plays the clip or steps through it, or the
+ * steps as text (`guide.md` and its pictures). The page says so at its top.
  *
  * One file with its script and styles inside, no framework and no request to
- * any other host, because it has to open from a disk, from a mail, on a
- * phone. With `--single` the film and the pictures are inside it too, as
- * data addresses; otherwise they sit beside it and the page names them.
+ * any other host. The film and the pictures sit beside it and the page names
+ * them.
  *
  * Every sentence a viewer reads here follows the repository's voice rules,
  * and none of it is generated: the step sentences come from the table in
@@ -52,7 +56,7 @@ const KEYS_TO_GO_ON: ReadonlySet<string> = new Set([
 ]);
 
 /** Text for HTML, with nothing that could open a tag or an attribute. */
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -89,7 +93,7 @@ export function sentenceHtml(
 }
 
 /** JSON inside a script element, with nothing that could close it. */
-function scriptJson(value: unknown): string {
+export function scriptJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, "\\u003c");
 }
 
@@ -103,7 +107,24 @@ function sizeAttributes(sources: PageSources, path: string): string {
   return size ? ` width="${size.width}" height="${size.height}"` : "";
 }
 
-export function guidePage(guide: Guide, sources: PageSources): string {
+/**
+ * The steps whose own key goes on in a click-through, by step number, with
+ * the key as its cap shows it. The preview and the player both read it.
+ */
+export function keysToGoOn(
+  guide: Guide,
+): Record<number, { key: string; cap: string }> {
+  return Object.fromEntries(
+    guide.steps
+      .filter((s) => s.call === "press" && KEYS_TO_GO_ON.has(s.key ?? ""))
+      .map((s) => [
+        s.n,
+        { key: s.key as string, cap: keyName(s.key as string) },
+      ]),
+  );
+}
+
+export function previewPage(guide: Guide, sources: PageSources): string {
   const stepItem = (step: GuideStep) => `
       <li class="step" data-n="${step.n}">
         <button class="step-head" type="button">
@@ -140,11 +161,7 @@ export function guidePage(guide: Guide, sources: PageSources): string {
   // Every step is a stop in Try it, so a segment for each.
   const segments = guide.steps.map(() => "<span></span>").join("");
   // The steps whose own key goes on, with the key as its cap shows it.
-  const keys = Object.fromEntries(
-    guide.steps
-      .filter((s) => s.call === "press" && KEYS_TO_GO_ON.has(s.key ?? ""))
-      .map((s) => [s.n, { key: s.key, cap: keyName(s.key as string) }]),
-  );
+  const keys = keysToGoOn(guide);
 
   return `<!doctype html>
 <html lang="en">
@@ -200,6 +217,7 @@ h1 {
   text-wrap: balance; overflow-wrap: anywhere;
 }
 
+.preview-note { margin: -12px 0 24px; max-width: 72ch; color: var(--soft); font-size: 14px; }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 26px; }
 .stage-col { min-width: 0; }
 
@@ -378,6 +396,7 @@ ol > li { border-bottom: 1px solid var(--line); padding: 16px 0 18px; }
  <div class="wrap">
   <p class="label">Guide · ${count}</p>
   <h1>${escapeHtml(guide.title)}</h1>
+  <p class="preview-note">This page is your preview, to check the words and pictures. Readers get one of two pieces: <code>player.html</code>, which plays the clip or steps through it, or <code>guide.md</code> with the pictures in <code>steps/</code>, for an article or a README.</p>
   <div class="layout" id="layout">
     <section class="stage-col" aria-label="Film">
       <div class="modes" role="group" aria-label="Mode">

@@ -18,15 +18,18 @@ import { openRenderPage, readTimeline } from "../render/render.js";
 import type { RenderTarget } from "../render/render.js";
 import { guideMarkdown } from "./markdown.js";
 import type { Guide } from "./model.js";
-import { guidePage } from "./page.js";
+import { previewPage } from "./page.js";
+import { playerPage } from "./player.js";
 import { cropSteps } from "./pictures.js";
 import { readTrack, trackBytes, trackRenderOf } from "./track.js";
 
 /**
- * The guide's files for a clip whose recording and film exist: the steps'
- * pictures, the beats' pictures, the film, `guide.json`, `guide.md` and the
- * page, in `<outputDir>/<id>-guide/`, which is emptied first. With `single`,
- * also the page with everything inside it, as `<outputDir>/<id>-guide.html`.
+ * The guide's files for a clip whose recording and film exist, in
+ * `<outputDir>/<id>-guide/`, which is emptied first: the two pieces a
+ * reader gets, `player.html` (the film and the track in one file, which
+ * plays or steps) and `guide.md` with its pictures in `steps/`; the
+ * author's `preview.html` with the film and the beats' pictures beside it;
+ * and `guide.json`, the track.
  *
  * Apart from the command that checks what it needs and prints what it made,
  * so a test can build a real guide from a recording the way a reader gets
@@ -35,11 +38,9 @@ import { readTrack, trackBytes, trackRenderOf } from "./track.js";
 export async function writeGuide(
   config: ResolvedConfig,
   id: string,
-  options: { single?: boolean } = {},
 ): Promise<{
   guide: Guide;
   out: string;
-  single?: string;
   timeline: Timeline;
   controls: Controls;
 }> {
@@ -111,32 +112,25 @@ export async function writeGuide(
   // to read.
   const size = (path: string) => pngSize(readFileSync(join(out, path)));
   writeFileSync(
-    join(out, "index.html"),
-    guidePage(built, {
+    join(out, "preview.html"),
+    previewPage(built, {
       film: "film.mp4",
       webm: hasWebm ? "film.webm" : undefined,
       picture: (path) => path,
       size,
     }),
   );
-
-  if (!options.single) return { guide: built, out, timeline, controls };
-  // The page with the film and every picture inside it, so it is one file
-  // that opens anywhere: from a disk, a mail, a phone. The mp4 alone: every
-  // browser a person opens it in plays H.264, and the WebM would triple the
-  // file.
-  const inline = (path: string, type: string) =>
-    `data:${type};base64,${readFileSync(join(out, path)).toString("base64")}`;
-  const single = join(config.outputDir, `${id}-guide.html`);
+  // The player, with the film inside, so it is one file that opens anywhere:
+  // from a disk, a mail, a phone. The mp4 alone: every browser a person
+  // opens it in plays H.264, and the WebM would triple the file.
   writeFileSync(
-    single,
-    guidePage(built, {
-      film: inline("film.mp4", "video/mp4"),
-      picture: (path) => inline(path, "image/png"),
-      size,
+    join(out, "player.html"),
+    playerPage(built, {
+      film: `data:video/mp4;base64,${readFileSync(join(out, "film.mp4")).toString("base64")}`,
+      type: "video/mp4",
     }),
   );
-  return { guide: built, out, single, timeline, controls };
+  return { guide: built, out, timeline, controls };
 }
 
 export function readJson<T>(file: string): T | null {

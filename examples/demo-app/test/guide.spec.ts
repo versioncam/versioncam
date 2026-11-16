@@ -11,11 +11,13 @@ import { promisify } from "node:util";
 /**
  * The guide of a real clip, opened in a real browser.
  *
- * `versioncam guide` writes a page with the film, the steps and Try it, a
- * click-through that stops the film at each control. Its sentences are tested
- * where they are made; this proves the page works as a whole on the clip it
- * was built from: the three steps say what the app's controls are called,
- * and Try it stops at each, takes the click, and reaches the end.
+ * `versioncam guide` writes the two pieces a reader gets, the player and the
+ * steps as text, and the author's preview: a page with the film, the steps
+ * and Try it, a click-through that stops the film at each control. Its
+ * sentences are tested where they are made; this proves the preview works
+ * as a whole on the clip it was built from: the three steps say what the
+ * app's controls are called, and Try it stops at each, takes the click, and
+ * reaches the end.
  *
  * Over HTTP rather than from the disk, because that is how a guide is
  * hosted, and a film is only seekable from a server that answers ranges.
@@ -38,7 +40,7 @@ function serve(root: string): Promise<Server> {
     const path = normalize(
       new URL(req.url ?? "/", "http://x").pathname,
     ).replace(/^(\.\.[/\\])+/, "");
-    const file = join(root, path === "/" ? "index.html" : path);
+    const file = join(root, path === "/" ? "preview.html" : path);
     let size: number;
     try {
       size = statSync(file).size;
@@ -75,12 +77,17 @@ function serve(root: string): Promise<Server> {
 test("a clip's guide names its controls, and Try it goes through to the end", async ({
   page,
 }) => {
+  let said = "";
   for (const command of ["record", "render", "guide"]) {
-    await run("npx", ["versioncam", command, ID], {
+    ({ stdout: said } = await run("npx", ["versioncam", command, ID], {
       cwd: APP,
       encoding: "utf8",
-    });
+    }));
   }
+  // What `guide` made, and what each is for, a line each.
+  expect(said).toMatch(/player\.html +plays the clip/);
+  expect(said).toMatch(/guide\.md +the steps as text/);
+  expect(said).toMatch(/preview\.html +everything on one page/);
   const server = await serve(GUIDE);
   try {
     const { port } = server.address() as AddressInfo;

@@ -24,7 +24,6 @@ export async function guide(argv: string[]): Promise<number> {
   const { positionals, values } = parseArgs({
     args: argv,
     options: {
-      single: { type: "boolean", default: false },
       against: { type: "string" },
       strict: { type: "boolean", default: false },
     },
@@ -34,7 +33,7 @@ export async function guide(argv: string[]): Promise<number> {
   const id = positionals[0] as string | undefined;
   if (!id) {
     process.stderr.write(
-      "guide needs a clip id. Usage: versioncam guide <id> [--single] [--against <guide.json>] [--strict]\n",
+      "guide needs a clip id. Usage: versioncam guide <id> [--against <guide.json>] [--strict]\n",
     );
     return 1;
   }
@@ -85,15 +84,25 @@ export async function guide(argv: string[]): Promise<number> {
   const {
     guide: built,
     out,
-    single,
     timeline,
     controls,
-  } = await writeGuide(config, id, {
-    single: values.single === true,
-  });
+  } = await writeGuide(config, id);
+  // The two pieces a reader gets, then the author's own page: each path
+  // first on its line, for whoever reads this to open or copy, then what
+  // it is for.
   const where = (file: string) => relative(process.cwd(), file) || file;
-  process.stdout.write(`${where(join(out, "index.html"))}\n`);
-  if (single) process.stdout.write(`${where(single)}\n`);
+  const made = [
+    ["player.html", "plays the clip, or steps through it with ?mode=steps"],
+    ["guide.md", "the steps as text, with a picture of each in steps/"],
+    [
+      "preview.html",
+      "everything on one page, for you to check before you use them",
+    ],
+  ].map(([file, what]) => [where(join(out, file)), what]);
+  const width = Math.max(...made.map(([path]) => path.length));
+  for (const [path, what] of made) {
+    process.stdout.write(`${path.padEnd(width)}  ${what}\n`);
+  }
 
   // How far the guide leans on the page's names: controls that show no
   // words, whose steps print the author's description or the name a screen
