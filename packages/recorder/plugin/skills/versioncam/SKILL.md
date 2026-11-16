@@ -260,6 +260,9 @@ can measure it. Leave it out rather than guess: a harness running you measures
 it from outside. After a first run that found the app unstable, add
 `"stable": false`.
 
+If the user asked for a guide of the clip, follow *A guide* in `authoring.md`
+now, before the next step.
+
 Name the clip file and the rendered video, then go on to *Where it can live*.
 
 ### Where it can live

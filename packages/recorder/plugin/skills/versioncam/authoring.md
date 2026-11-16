@@ -236,6 +236,22 @@ Three more, from the tools rather than the app:
 | review warns that a track never rendered | you wrote a camera, highlight or caption with no frames after it; add a hold |
 | review warns that a click is outside what the camera shows | the camera was framing something else when the button went down: zoom to what the click is on before it, or follow the cursor |
 
+## A guide
+
+When the user asks for a guide of a clip (written steps, a how-to, a
+walkthrough for the docs), add `guide: true` to the clip's options, next to
+its `title`. A guide is experimental, so say that to the user. Record and
+render the clip, then run `npx versioncam guide <id> --strict`. It names each
+control by the words on screen, so it can only say what the recording saw.
+For a control that shows no words, such as an icon or a code editor, give the
+locator a description: `s.css(".editor").describe("the left editor")`. For
+work the reader does where the clip works off camera, such as a paste, give
+it words: `s.offCamera(fn, { guide: "Paste your JSON into the left editor." })`.
+Where a reader needs a key's reason, write a `caption` before the key.
+`--strict` lists every step a reader can't follow from its words and exits
+with 1. Fix each line it prints in the clip, record, render and run it again
+until it exits 0, then give the user the path of `index.html` it printed.
+
 ## What you write down
 
 Write down four things at the end of every round, in `round-N/author.md`, or
