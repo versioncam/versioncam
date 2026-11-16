@@ -609,6 +609,32 @@ that.
 `measure` prints what each match says, so a beat's `expect` can quote the
 status line it waits for instead of guessing at it.
 
+### Guides (experimental)
+
+A clip can also make a written guide: numbered steps that name each control
+by the words on screen, a picture of each control, and a page where a reader
+watches the film or clicks through it one step at a time. Ask for it on the clip:
+
+```ts
+export default clip("01-create-a-shipment", { title: "Create a shipment", guide: true }, async (s) => { /* … */ });
+```
+
+Record and render the clip, then run `npx versioncam guide 01-create-a-shipment`.
+It writes `guide.md`, the pictures and the page to `.versioncam/out/`. Run it
+again each time the clip records, in CI for example, and the guide says what
+the app says now. Guides are experimental, so what it writes may change.
+
+A guide can only say what the recording saw. Name a control that shows no
+words, an icon or a code editor, with Playwright's
+`.describe("the left editor")`, and say what a reader does off camera with
+`offCamera(fn, { guide: "…" })`. `guide --strict` lists every step a reader
+can't follow from its words and exits with 1. A clip without `guide: true`
+records exactly as before. One known limit: on one open-source app, one
+recording in 55 made with `guide: true` differed from the others in one
+frame, and we haven't found why. If `versioncam stability` fails only with
+`guide: true`, please tell us in the
+[issues](https://github.com/versioncam/versioncam/issues).
+
 ## Commands
 
 Every command works in the directory that holds `versioncam.config.ts`: run
