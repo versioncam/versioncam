@@ -250,7 +250,12 @@ it words: `s.offCamera(fn, { guide: "Paste your JSON into the left editor." })`.
 Where a reader needs a key's reason, write a `caption` before the key.
 `--strict` lists every step a reader can't follow from its words and exits
 with 1. Fix each line it prints in the clip, record, render and run it again
-until it exits 0, then give the user the path of `index.html` it printed.
+until it exits 0. It writes three files, and the user decides which a reader
+gets. Give the user each path it printed with what it is for: `player.html`
+plays the clip, or steps through it with `?mode=steps`, to embed in a page;
+`guide.md`, with its pictures in `steps/`, is the steps as text, for an
+article or a README; and `preview.html` puts everything on one page for the
+user to check the words and pictures.
 
 ## What you write down
 

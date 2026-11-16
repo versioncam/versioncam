@@ -19,12 +19,14 @@ point is `[x, y]` in viewport pixels, and a rect is `{ x, y, w, h }`.
 
 ## A clip with a guide
 
-`clip(id, { title, guide: true }, body)` asks for a written guide of the
-clip. While it records, the recorder reads what each step's control is
-called, the words on screen and the name a screen reader hears, and keeps
-that beside the timeline in `controls.json`. `versioncam guide <id>` makes
-the guide from it. A clip without `guide: true` is recorded with no read and
-no `controls.json`. The read changes no frame of the film.
+`clip(id, { title, guide: true }, body)` asks for a guide of the clip.
+While it records, the recorder reads what each step's control is called, the
+words on screen and the name a screen reader hears, and keeps that beside
+the timeline in `controls.json`. `versioncam guide <id>` makes the player
+that steps through the film and the steps as text from it, and
+`versioncam publish` sends the steps to version.cam with the clip. A clip
+without `guide: true` is recorded with no read and no `controls.json`. The
+read changes no frame of the film.
 
 ## Locators
 

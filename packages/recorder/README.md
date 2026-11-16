@@ -611,18 +611,23 @@ status line it waits for instead of guessing at it.
 
 ### Guides (experimental)
 
-A clip can also make a written guide: numbered steps that name each control
-by the words on screen, a picture of each control, and a page where a reader
-watches the film or clicks through it one step at a time. Ask for it on the clip:
+A clip can also be a guide, used as one of two pieces: a player that plays
+the clip or stops before each step, with the step's sentence in a bar under
+the film, and the steps as text, which name each control by the words on
+screen, with a picture of each. Ask for it on the clip:
 
 ```ts
 export default clip("01-create-a-shipment", { title: "Create a shipment", guide: true }, async (s) => { /* … */ });
 ```
 
 Record and render the clip, then run `npx versioncam guide 01-create-a-shipment`.
-It writes `guide.md`, the pictures and the page to `.versioncam/out/`. Run it
-again each time the clip records, in CI for example, and the guide says what
-the app says now. Guides are experimental, so what it writes may change.
+It writes `player.html`, the player with the film inside (add `?mode=steps`
+to step through it), `guide.md` with its pictures in `steps/`, for an
+article or a README, and `preview.html`, everything on one page, for you to
+check the words and pictures. Once the clip is published to version.cam,
+`versioncam cloud embed` prints the player stepping and the steps as text
+there, and both follow the app each time CI records the clip. Guides are
+experimental, so the player and what `guide` writes may change.
 
 A guide can only say what the recording saw. Name a control that shows no
 words, an icon or a code editor, with Playwright's
