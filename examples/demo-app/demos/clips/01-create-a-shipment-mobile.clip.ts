@@ -14,6 +14,10 @@ import { clip } from "versioncam";
  *
  * The steps are the desktop clip's, by the same test ids. The zoom at the
  * end is gone: a phone frame is close enough already.
+ *
+ * `guide: true` as on the desktop clip, because a phone is shown this clip
+ * in its place: without steps of its own, a reader on a phone could only
+ * play it.
  */
 export default clip(
   "01-create-a-shipment-mobile",
@@ -21,6 +25,7 @@ export default clip(
     title: "Create a shipment, on a phone",
     seed: 17,
     viewport: { width: 390, height: 844 },
+    guide: true,
   },
   async (s) => {
     await s.open("/");
