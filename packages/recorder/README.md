@@ -1119,6 +1119,13 @@ names whatever the recorder saw that could explain it:
 - a reload of the page, which usually means a file was edited during the
   recording;
 - what the page threw;
+- a script of the page that didn't load, with its address and its HTTP status
+  or the browser's reason. A page can answer 200 and stay empty because its
+  code never ran: Vite answers 500 for `/src/main.ts` when it can't compile
+  it, for example when `tsconfig.json` extends a file that isn't there. A
+  clip can also pass without the app's code, if it only uses what the
+  HTML already has, so `record` and `check` print the app's own scripts that
+  didn't load beside a clip that passes too;
 - that versioncam didn't start the app, and which process was serving it
   (see *Starting the app*).
 

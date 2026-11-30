@@ -287,6 +287,58 @@ export async function runClip(
     `The page threw during "${id}": ${thrown.slice(0, 3).join("; ")}` +
     (thrown.length > 3 ? `; and ${thrown.length - 3} more.` : ".");
 
+  // The page's scripts that did not load. A page can answer 200 and still be
+  // empty: its module answered 500 (Vite does, for a module it cannot
+  // compile, and for every module when the `tsconfig.json` it reads extends a
+  // file that is not there), so none of the app's code ran, nothing was
+  // thrown, and the clip failed on the first thing it looked for with a
+  // picture of a blank page.
+  // The script's address and its status are the cause, and the browser is
+  // the only place that sees them.
+  //
+  // Beside a clip that passed, only the app's own: a clip that only types into
+  // a field the HTML already has passes with none of the app's code running,
+  // and that video is wrong. A script from another site is left out there,
+  // because a runner without network fails a third-party script on every run.
+  const unloaded: { url: string; what: string }[] = [];
+  const noteUnloaded = (url: string, what: string) => {
+    if (!unloaded.some((u) => u.what === what)) unloaded.push({ url, what });
+  };
+  page.on("response", (response) => {
+    const status = response.status();
+    if (status >= 400 && response.request().resourceType() === "script") {
+      noteUnloaded(response.url(), `${response.url()} answered HTTP ${status}`);
+    }
+  });
+  page.on("requestfailed", (request) => {
+    if (request.resourceType() !== "script") return;
+    const why = request.failure()?.errorText ?? "failed";
+    // Cancelled because the page went somewhere else, which a link, a form
+    // post or the sign-in's empty page all do. No load failed.
+    if (why === "net::ERR_ABORTED") return;
+    noteUnloaded(request.url(), `${request.url()} didn't load (${why})`);
+  });
+  const didNotLoad = (scripts: { what: string }[]): string =>
+    (scripts.length === 1
+      ? `A script of the page didn't load during "${id}": ${scripts[0].what}, so the code in it never ran. `
+      : `${scripts.length} scripts of the page didn't load during "${id}": ` +
+        `${scripts
+          .slice(0, 3)
+          .map((u) => u.what)
+          .join("; ")}` +
+        (scripts.length > 3 ? `; and ${scripts.length - 3} more` : "") +
+        ", so the code in them never ran. ") +
+    `Open ${scripts.length === 1 ? "the address" : "each address"} in a browser to see what the server says.`;
+  const appOrigin = new URL(config.baseUrl).origin;
+  const ownUnloaded = () =>
+    unloaded.filter((u) => {
+      try {
+        return new URL(u.url).origin === appOrigin;
+      } catch {
+        return false;
+      }
+    });
+
   const dir = join(config.recordingsDir, id);
   const session = new RecordingSession(page, {
     clipId: id,
@@ -320,6 +372,9 @@ export async function runClip(
       const pushed = await reloaded();
       if (pushed) (error as Error).message += `\n\n${pushed}`;
       if (thrown.length > 0) (error as Error).message += `\n\n${threw()}`;
+      if (unloaded.length > 0) {
+        (error as Error).message += `\n\n${didNotLoad(unloaded)}`;
+      }
       // Last, because it is not a cause but a doubt about everything above:
       // whose app this was.
       if (runOptions.notStarted) {
@@ -333,6 +388,10 @@ export async function runClip(
     if (pushed) throw new Error(pushed);
     if (thrown.length > 0) {
       console.warn(`[recorder] ${threw()} The clip went on.`);
+    }
+    const own = ownUnloaded();
+    if (own.length > 0) {
+      console.warn(`[recorder] ${didNotLoad(own)} The clip went on.`);
     }
     const timeline = session.finish();
     writeSettles(dir, session.settles);

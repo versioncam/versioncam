@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { RequestListener, Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { launchBrowser } from "../src/driver/launch.js";
@@ -80,6 +83,8 @@ test("a missing locator fails by name, with the step and the moment", async () =
     expect(error?.message).toContain("no-such-control");
     // And where it gave up, so a repair knows which beat to look at.
     expect(error?.message).toMatch(/frame \d+/);
+    // Every script of this page loaded, so none is named.
+    expect(error?.message).not.toContain("didn't load");
 
     // The evidence outlives the browser. The context closes as this returns,
     // and a message alone cannot say whether the control was absent, covered,
@@ -182,5 +187,191 @@ test("a locator matching several elements says so, and how to narrow it", async 
     expect(error?.message).toMatch(/frame \d+/);
   } finally {
     await browser.close();
+  }
+});
+
+/** A real server, for what a route cannot fake: a socket that refuses. */
+async function serving(
+  handle: RequestListener,
+): Promise<{ server: Server; origin: string }> {
+  const server = createServer(handle);
+  await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+  const { port } = server.address() as AddressInfo;
+  return { server, origin: `http://127.0.0.1:${port}` };
+}
+
+/**
+ * The page answers 200 and its module answers 500. That is what Vite serves
+ * when the `tsconfig.json` it reads extends a file that is not there: none of
+ * the app's code runs, nothing is thrown, and the clip fails on the first thing
+ * it looks for, with a picture of an empty page. The failure has to name the
+ * script, or the empty page is all anyone has to go on.
+ */
+test("a page whose script answered 500 fails by naming the script and its status", async () => {
+  test.setTimeout(90_000);
+  const { server, origin } = await serving((request, response) => {
+    if (request.url === "/src/main.ts") {
+      response.writeHead(500, { "Content-Type": "text/plain" });
+      response.end(
+        "[TSCONFIG_ERROR] Failed to load tsconfig '../../tsconfig.base.json'",
+      );
+      return;
+    }
+    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    response.end(
+      '<!doctype html><div id="app"></div>' +
+        '<script type="module" src="/src/main.ts"></script>',
+    );
+  });
+  const browser = await launchBrowser();
+  try {
+    const config = testConfig({ baseUrl: origin });
+    const failing = clip(
+      "script-500",
+      { title: "Script 500", viewport: { width: 1000, height: 700 }, seed: 1 },
+      async (s: RecordingSession) => {
+        await s.open("/");
+        await s.click(s.byTestId("shipment-13"));
+      },
+    );
+    const notStarted =
+      "versioncam didn't start the app. Process 7 (node) was already serving " +
+      `${origin}.`;
+
+    const error = await runClip(browser, config, failing, {
+      notStarted,
+    }).then(
+      () => null,
+      (e: Error) => e,
+    );
+
+    expect(error?.message).toContain("Nothing matched");
+    expect(error?.message).toContain(
+      `A script of the page didn't load during "script-500": ` +
+        `${origin}/src/main.ts answered HTTP 500, so the code in it never ran. ` +
+        "Open the address in a browser to see what the server says.",
+    );
+    // Whose app it was comes last, as a doubt about everything before it.
+    expect(error?.message.endsWith(`\n\n${notStarted}`)).toBe(true);
+    // And the message is the one written down for `check --report` and the
+    // cloud, not only the one printed.
+    const failure = JSON.parse(
+      readFileSync(
+        join(config.recordingsDir, "script-500", "failure.json"),
+        "utf8",
+      ),
+    ) as { message: string };
+    expect(failure.message).toBe(error?.message);
+  } finally {
+    await browser.close();
+    await new Promise<void>((done) => server.close(() => done()));
+  }
+});
+
+test("scripts that did not load at all are named with the browser's reason", async () => {
+  test.setTimeout(60_000);
+  // A port that refuses: taken from the kernel, then given back.
+  const { server: gone, origin: refused } = await serving(() => undefined);
+  await new Promise<void>((done) => gone.close(() => done()));
+  const { server, origin } = await serving((_request, response) => {
+    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    response.end(
+      "<!doctype html><p>A page</p>" +
+        `<script src="${refused}/vendor.js"></script>` +
+        `<script src="${refused}/app.js"></script>`,
+    );
+  });
+  const browser = await launchBrowser();
+  try {
+    const failing = clip(
+      "script-refused",
+      { title: "Refused", viewport: { width: 1000, height: 700 }, seed: 1 },
+      async (s: RecordingSession) => {
+        await s.open("/");
+        // Any failure of the body carries it, not only a locator's.
+        throw new Error("The clip stopped here.");
+      },
+    );
+
+    const error = await runClip(
+      browser,
+      testConfig({ baseUrl: origin }),
+      failing,
+    ).then(
+      () => null,
+      (e: Error) => e,
+    );
+
+    expect(error?.message).toContain("The clip stopped here.");
+    expect(error?.message).toContain(
+      `2 scripts of the page didn't load during "script-refused": `,
+    );
+    expect(error?.message).toContain(
+      `${refused}/vendor.js didn't load (net::ERR_CONNECTION_REFUSED)`,
+    );
+    expect(error?.message).toContain(
+      `${refused}/app.js didn't load (net::ERR_CONNECTION_REFUSED)`,
+    );
+    expect(error?.message).toContain(
+      "so the code in them never ran. Open each address in a browser",
+    );
+  } finally {
+    await browser.close();
+    await new Promise<void>((done) => server.close(() => done()));
+  }
+});
+
+/**
+ * A clip can pass with none of the app's code running: one that types into a
+ * field the HTML already has never asks for anything the script would have
+ * drawn. Its video is of a broken page, so the app's own script is named
+ * beside it. Another site's is not, because a runner without network fails
+ * one of those on every run.
+ */
+test("a clip that passes says which of the app's own scripts didn't load", async () => {
+  test.setTimeout(60_000);
+  const { server: gone, origin: refused } = await serving(() => undefined);
+  await new Promise<void>((done) => gone.close(() => done()));
+  const { server, origin } = await serving((request, response) => {
+    if (request.url === "/src/main.ts") {
+      response.writeHead(500, { "Content-Type": "text/plain" });
+      response.end("Internal server error");
+      return;
+    }
+    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    response.end(
+      '<!doctype html><input data-testid="filter">' +
+        `<script src="${refused}/analytics.js"></script>` +
+        '<script type="module" src="/src/main.ts"></script>',
+    );
+  });
+  const browser = await launchBrowser();
+  const warned: string[] = [];
+  const warn = console.warn;
+  console.warn = (...args: unknown[]) => void warned.push(args.join(" "));
+  try {
+    await runClip(
+      browser,
+      testConfig({ baseUrl: origin }),
+      clip(
+        "script-500-passing",
+        { title: "Passing", viewport: { width: 1000, height: 700 }, seed: 1 },
+        async (s: RecordingSession) => {
+          await s.open("/");
+          await s.typeInto(s.byTestId("filter"), "berg");
+        },
+      ),
+    );
+    const said = warned.join("\n");
+    expect(said).toContain(
+      `A script of the page didn't load during "script-500-passing": ` +
+        `${origin}/src/main.ts answered HTTP 500, so the code in it never ran.`,
+    );
+    expect(said).toContain("The clip went on.");
+    expect(said).not.toContain("analytics.js");
+  } finally {
+    console.warn = warn;
+    await browser.close();
+    await new Promise<void>((done) => server.close(() => done()));
   }
 });

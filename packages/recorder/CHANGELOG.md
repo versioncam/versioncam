@@ -10,6 +10,13 @@ and its entry here says how.
 
 ### Added
 
+- A clip that fails names any script of the page that didn't load, with its
+  address and its HTTP status or the browser's reason. A page could answer
+  200 and stay empty because its module answered 500, as Vite's does when
+  `tsconfig.json` extends a file that isn't there, and the failure only said
+  that nothing matched. A clip that passes says it too, for the app's own
+  scripts: one that only types into a field the HTML already has passed with
+  none of the app's code running.
 - When a command uses a server that is already running, it looks up which
   process is listening on the port, and in which folder (on Windows, only the
   process). If the folder is outside your project, it warns before the first
