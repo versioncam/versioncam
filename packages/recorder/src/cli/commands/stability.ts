@@ -64,8 +64,8 @@ export async function stability(argv: string[]): Promise<number> {
     return 1;
   }
 
-  return drivingApp(config, () =>
-    compareRuns(config, clips, runs, draft, replay),
+  return drivingApp(config, (app) =>
+    compareRuns(config, clips, runs, draft, replay, app.notStarted),
   );
 }
 
@@ -75,6 +75,7 @@ async function compareRuns(
   runs: number,
   draft: boolean,
   replay: ReplayMode | undefined,
+  notStarted: string | null,
 ): Promise<number> {
   const browser = await launchBrowser();
   let stable = true;
@@ -91,7 +92,7 @@ async function compareRuns(
             browser,
             { ...config, recordingsDir: into },
             clip,
-            { draft, replay },
+            { draft, replay, notStarted },
           );
           recordings.push({ dir, timeline });
         } catch (error) {

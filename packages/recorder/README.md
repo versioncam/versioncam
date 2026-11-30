@@ -268,7 +268,13 @@ Every command that drives the app (`record`, `check`, `stability`, `inspect`,
 2. If something answers, it uses that server as it is and leaves it running.
    With `CI` set it refuses instead, because on a runner a server that was up
    before the job started is not the build under test. `reuseExistingServer: true`
-   allows it.
+   allows it. It also looks up which process is listening on the port, and in
+   which folder. Windows only says which process. If that folder is neither
+   inside nor above your project's folder or `cwd`, the command warns before
+   the first clip, because it is probably another project's dev server and
+   its app would be recorded instead of yours. A clip that fails says that
+   versioncam didn't start the app, and which process was serving it.
+   `doctor` shows the process in its `app` line.
 3. If nothing answers, it runs `command` with the shell's environment plus
    `env`. It does not pass on what the recorder loaded from `.env.recording`
    for itself. It waits for `url` to answer and writes the server's output to
@@ -1105,6 +1111,16 @@ app.version.cam. We set up its project by hand, so write to hello@version.cam.
 | `failure.png` | Only after a failure: the page at the moment the clip gave up. |
 | `failure-tools.png` | Only after a failure on a page with a dev server's own tools: the page a moment later, with them showing. |
 | `failure.json` | Only after a failure: the message, the frame, the authored second, and the step that was running (its index in `steps` and its call; new in 0.3.0). |
+
+A failure's message starts with the step that stopped and why. After that it
+names whatever the recorder saw that could explain it:
+
+- a request the replay doesn't hold (see *Live data*);
+- a reload of the page, which usually means a file was edited during the
+  recording;
+- what the page threw;
+- that versioncam didn't start the app, and which process was serving it
+  (see *Starting the app*).
 
 The timeline's `frames` say which state each frame shows. Beside them are the
 tracks the renderer applies: `cursor`, `pointer`, `camera`, `highlights` and

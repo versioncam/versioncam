@@ -8,6 +8,16 @@ and its entry here says how.
 
 ## Unreleased
 
+### Added
+
+- When a command uses a server that is already running, it looks up which
+  process is listening on the port, and in which folder (on Windows, only the
+  process). If the folder is outside your project, it warns before the first
+  clip. A clip that fails says that versioncam didn't start the app, and
+  which process was serving it, and `doctor` shows the process too. Another
+  project's dev server on the same port was recorded instead of your app, and
+  nothing said so.
+
 ## 0.9.0 (2026-11-30)
 
 This version adds guides, which are experimental: a clip can also be a

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -738,6 +738,73 @@ test.describe("the versioncam CLI", () => {
     };
     expect(written.clips).toEqual([{ id: "open", status: "pass" }]);
     expect(written.recorder).toMatch(/^\d+\.\d+\.\d+/);
+  });
+
+  test("check names another project's server it used, and says so again in the failure", async () => {
+    // Another project's dev server on the port the config names, which is how
+    // a clip came to be recorded against the wrong app: the recorder found
+    // something answering, used it, and every clip failed with "Nothing
+    // matched" over a page that was not this one.
+    test.skip(
+      process.platform === "win32",
+      "Windows does not say which folder a process runs in",
+    );
+    test.setTimeout(90_000);
+    const other = mkdtempSync(join(tmpdir(), "versioncam-other-"));
+    writeFileSync(
+      join(other, "page.html"),
+      "<!doctype html><title>Another app</title><p>Another app</p>",
+    );
+    const port = await freePort();
+    const server = spawn(
+      process.execPath,
+      [
+        "-e",
+        `require('http').createServer((q, s) => {` +
+          ` s.writeHead(200, { 'Content-Type': 'text/html' });` +
+          ` s.end(require('fs').readFileSync('page.html')); })` +
+          `.listen(${port}, '127.0.0.1', () => console.log('up'))`,
+      ],
+      { cwd: other, stdio: ["ignore", "pipe", "inherit"] },
+    );
+    try {
+      await new Promise<void>((ready) => server.stdout.once("data", ready));
+      const dir = appDir(
+        `http://127.0.0.1:${port}`,
+        `, webServer: { command: "npm run dev", reuseExistingServer: true }`,
+      );
+      mkdirSync(join(dir, "demos"), { recursive: true });
+      writeFileSync(
+        join(dir, "demos", "shipment.clip.ts"),
+        [
+          'import { clip } from "versioncam";',
+          'export default clip("shipment", { title: "Shipment" }, async (s) => {',
+          '  await s.open("/");',
+          '  await s.click(s.byTestId("shipment-13"));',
+          "});",
+        ].join("\n"),
+      );
+
+      const { status, stderr } = await runAsync(["check"], dir);
+
+      expect(status).toBe(1);
+      const folder = realpathSync(other);
+      // Before the first clip, once.
+      expect(stderr).toContain(
+        `app: process ${server.pid} (node) in ${folder} is already serving ` +
+          `http://127.0.0.1:${port}, so versioncam is using it and didn't start "npm run dev".`,
+      );
+      // And at the end of the failure, under the locator that found nothing.
+      expect(stderr).toContain("Nothing matched");
+      expect(stderr).toContain(
+        `versioncam didn't start the app. Process ${server.pid} (node) in ${folder} ` +
+          `was already serving http://127.0.0.1:${port}, and that folder is outside this project`,
+      );
+      // The other project's server is left as it was found.
+      expect(await listening(port)).toBe(true);
+    } finally {
+      server.kill();
+    }
   });
 
   test("stability records a clip twice and calls a steady page stable", async () => {

@@ -1,10 +1,12 @@
 import { spawn, spawnSync } from "node:child_process";
-import { createWriteStream, mkdirSync } from "node:fs";
+import { createWriteStream, mkdirSync, realpathSync } from "node:fs";
 import { constants } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import type { Readable } from "node:stream";
 import type { ResolvedConfig, ResolvedWebServer } from "./config.js";
 import { inheritedEnv } from "./env.js";
+import { portHolder } from "./port-holder.js";
+import type { PortHolder } from "./port-holder.js";
 
 /**
  * Starting the app a clip records — and, the half that matters, stopping it.
@@ -34,6 +36,20 @@ export type AppHandle = {
   started: boolean;
   /** One line for a person: what was found or done, and the HTTP status. */
   detail: string;
+  /**
+   * Said before the command does anything, when the server found looks like
+   * another project's: the process holding the port runs in a folder outside
+   * this one. Null otherwise.
+   */
+  warning: string | null;
+  /**
+   * For the end of a clip's failure, whenever the app was found rather than
+   * started: which process was serving it, as far as can be told. A clip
+   * that fails against a server versioncam did not start may have failed
+   * against another app, and the failure is where people look. Null when
+   * versioncam started the app, or had no `webServer` to start it with.
+   */
+  notStarted: string | null;
   /**
    * Stop what was started. Resolves once the whole process group is gone, or
    * on Windows the whole process tree.
@@ -145,6 +161,8 @@ export async function ensureApp(config: ResolvedConfig): Promise<AppHandle> {
     return {
       started: false,
       detail: "no webServer in the config",
+      warning: null,
+      notStarted: null,
       stop: async () => {},
     };
   }
@@ -164,12 +182,111 @@ export async function ensureApp(config: ResolvedConfig): Promise<AppHandle> {
       : await untilReady(server, found.status);
     return {
       started: false,
-      detail: `already serving at ${server.url} (HTTP ${status})`,
+      ...describeFound(server, status, await portHolder(server.url), [
+        config.root,
+        server.cwd,
+      ]),
       stop: async () => {},
     };
   }
 
   return start(server, config.outDir);
+}
+
+/**
+ * What to say about a server versioncam found rather than started.
+ *
+ * Its own `npm run dev` is the common case, and it runs in the project's
+ * folder, or above it in a monorepo, or in `webServer.cwd`. A process in a
+ * folder that is none of those, nor inside one, is serving something else:
+ * another project's dev server left on 3000. That is only a guess, because a
+ * port forwarded from a container runs in whatever folder its runtime does, so
+ * it is a warning and not a refusal. And it is said again at the end of a
+ * clip's failure, where the empty page or the wrong one is being looked at.
+ */
+export function describeFound(
+  server: ResolvedWebServer,
+  status: number,
+  holder: PortHolder | null,
+  projectDirs: string[],
+): Pick<AppHandle, "detail" | "warning" | "notStarted"> {
+  const cwd = holder?.cwd ?? null;
+  const outside = cwd !== null && !projectDirs.some((dir) => related(cwd, dir));
+  const project = projectDirs[0];
+  const who = holder
+    ? `process ${holder.pid} (${holder.command})` +
+      (holder.cwd ? ` in ${holder.cwd}` : "")
+    : null;
+  const move =
+    "serve this app on another port and change the port in your versioncam config.";
+
+  const detail =
+    `already serving at ${server.url} (HTTP ${status})` +
+    (who ? `, ${who}` : "") +
+    (outside ? `, outside this project (${project})` : "");
+
+  if (!who) {
+    return {
+      detail,
+      warning: null,
+      notStarted:
+        `versioncam didn't start the app. Something was already serving ` +
+        `${server.url}, and versioncam couldn't tell which process it was. ` +
+        `If that's another app, stop it, or ${move}`,
+    };
+  }
+  if (outside) {
+    return {
+      detail,
+      warning:
+        `app: ${who} is already serving ${server.url}, so versioncam is using ` +
+        `it and didn't start "${server.command}". That folder is outside this ` +
+        `project (${project}). If that's another app, stop it, or ${move}`,
+      notStarted:
+        `versioncam didn't start the app. ${capitalised(who)} was already serving ` +
+        `${server.url}, and that folder is outside this project (${project}), ` +
+        `so this clip may have run against another app. If it did, stop that ` +
+        `process, or ${move}`,
+    };
+  }
+  return {
+    detail,
+    warning: null,
+    // Its folder is the project's, so it is the developer's own server and
+    // there is nothing to fix. Said anyway: a clip that fails against a
+    // server started with other settings, or from another branch, is worth
+    // the reminder that versioncam did not start it.
+    notStarted:
+      `versioncam didn't start the app. ${capitalised(who)} was already serving ${server.url}.` +
+      (cwd ? "" : ` If that's another app, stop it, or ${move}`),
+  };
+}
+
+function capitalised(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * One folder inside the other, either way round. The project inside the
+ * server's folder is a monorepo's root running the app; the server's inside
+ * the project is an app in a subfolder. Compared as the system has them, so
+ * a temporary folder on macOS, which is a link into /private, still matches
+ * the path lsof reports.
+ */
+function related(a: string, b: string): boolean {
+  const real = (p: string) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+  const inside = (child: string, parent: string) => {
+    const rel = relative(parent, child);
+    return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  };
+  const [x, y] = [real(a), real(b)];
+  return inside(x, y) || inside(y, x);
 }
 
 /**
@@ -432,6 +549,8 @@ async function start(
         detail:
           `started with "${server.command}", answered HTTP ${answer.status} ` +
           `after ${seconds(Date.now() - began)}`,
+        warning: null,
+        notStarted: null,
         stop,
       };
     }

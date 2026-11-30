@@ -1,12 +1,20 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import { connect, createServer as createTcpServer } from "node:net";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ensureApp, withApp } from "./app-server.js";
+import { describeFound, ensureApp, withApp } from "./app-server.js";
 import { resolveConfig } from "./config.js";
 import type { WebServerConfig } from "./config.js";
 import { loadEnvFiles } from "./env.js";
@@ -54,12 +62,30 @@ async function serve(port: number): Promise<void> {
   running.push(server);
 }
 
+/** A server in a process and a folder of its own, as another project's is. */
+const elsewhere: ChildProcess[] = [];
+async function serveFrom(dir: string, port: number): Promise<ChildProcess> {
+  const child = spawn(
+    process.execPath,
+    [
+      "-e",
+      `require('http').createServer((q, s) => s.end('ok'))` +
+        `.listen(${port}, '127.0.0.1', () => console.log('up'))`,
+    ],
+    { cwd: dir, stdio: ["ignore", "pipe", "inherit"] },
+  );
+  elsewhere.push(child);
+  await new Promise<void>((ready) => child.stdout!.once("data", ready));
+  return child;
+}
+
 afterEach(async () => {
   await Promise.all(
     running
       .splice(0)
       .map((s) => new Promise<void>((done) => s.close(() => done()))),
   );
+  for (const child of elsewhere.splice(0)) child.kill();
 });
 
 /** A one-line HTTP server, run by the shell the way a dev server would be. */
@@ -95,6 +121,62 @@ describe("ensureApp", () => {
     await app.stop();
     expect(await refuses(port)).toBe(false);
   });
+
+  it("names the process it reuses, and warns when its folder is another project's", async () => {
+    // Another project's dev server left on the port the config names: the
+    // recorder would film that app, and every clip would fail on a page that
+    // is not this one, or pass on it.
+    const other = mkdtempSync(join(tmpdir(), "versioncam-other-"));
+    const port = await freePort();
+    const child = await serveFrom(other, port);
+    const config = configFor(port, {
+      command: "npm run dev",
+      reuseExistingServer: true,
+    });
+
+    const app = await ensureApp(config);
+    await app.stop();
+
+    expect(app.started).toBe(false);
+    expect(app.detail).toContain(`process ${child.pid} (`);
+    expect(app.notStarted).toContain("versioncam didn't start the app.");
+    expect(app.notStarted).toContain(`Process ${child.pid} (`);
+    expect(app.notStarted).toContain(`http://127.0.0.1:${port}`);
+    if (WINDOWS) {
+      // No folder to compare, so no guess: the failure says what it can.
+      expect(app.warning).toBeNull();
+      expect(app.notStarted).toContain("If that's another app, stop it");
+      return;
+    }
+    const folder = realpathSync(other);
+    expect(app.detail).toContain(`in ${folder}, outside this project`);
+    expect(app.warning).toContain(`in ${folder} is already serving`);
+    expect(app.warning).toContain(`didn't start "npm run dev"`);
+    expect(app.warning).toContain(`outside this project (${config.root})`);
+    expect(app.notStarted).toContain(
+      "so this clip may have run against another app",
+    );
+  }, 20_000);
+
+  it("only names the process when it runs in the project's own folder", async () => {
+    const port = await freePort();
+    const config = configFor(port, {
+      command: "npm run dev",
+      reuseExistingServer: true,
+    });
+    // A subfolder, as an app beside its demos is.
+    const app = join(config.root, "web");
+    mkdirSync(app);
+    const child = await serveFrom(app, port);
+
+    const found = await ensureApp(config);
+    await found.stop();
+
+    expect(found.warning).toBeNull();
+    expect(found.detail).not.toContain("outside");
+    expect(found.notStarted).toContain(`Process ${child.pid} (`);
+    expect(found.notStarted).not.toContain("outside");
+  }, 20_000);
 
   it("refuses to reuse one when told not to, and names the port", async () => {
     const port = await freePort();
@@ -400,6 +482,83 @@ describe("ensureApp", () => {
       delete process.env.VERSIONCAM_TEST_TOKEN;
     }
   }, 20_000);
+});
+
+describe("describeFound", () => {
+  const server = {
+    command: "npm run dev",
+    url: "http://localhost:3000",
+    cwd: "/work/repo/apps/web",
+    timeoutMs: 120_000,
+    reuseExistingServer: true,
+    env: {},
+  };
+  const dirs = ["/work/repo/apps/web/demos", "/work/repo/apps/web"];
+
+  it("takes a monorepo's root, above the project, for this project", () => {
+    const said = describeFound(
+      server,
+      200,
+      { pid: 7, command: "node", cwd: "/work/repo" },
+      dirs,
+    );
+    expect(said.warning).toBeNull();
+    expect(said.notStarted).toBe(
+      "versioncam didn't start the app. Process 7 (node) in /work/repo was " +
+        "already serving http://localhost:3000.",
+    );
+  });
+
+  it("takes webServer.cwd for this project, beside the config's folder", () => {
+    const said = describeFound(
+      server,
+      200,
+      { pid: 7, command: "node", cwd: "/work/repo/apps/web/src" },
+      ["/work/repo/apps/demos", "/work/repo/apps/web"],
+    );
+    expect(said.warning).toBeNull();
+  });
+
+  it("warns about a folder that is none of those", () => {
+    const said = describeFound(
+      server,
+      200,
+      { pid: 7, command: "node", cwd: "/work/other-app" },
+      dirs,
+    );
+    expect(said.detail).toBe(
+      "already serving at http://localhost:3000 (HTTP 200), process 7 (node) " +
+        "in /work/other-app, outside this project (/work/repo/apps/web/demos)",
+    );
+    expect(said.warning).toBe(
+      "app: process 7 (node) in /work/other-app is already serving " +
+        'http://localhost:3000, so versioncam is using it and didn\'t start "npm run dev". ' +
+        "That folder is outside this project (/work/repo/apps/web/demos). " +
+        "If that's another app, stop it, or serve this app on another port " +
+        "and change the port in your versioncam config.",
+    );
+  });
+
+  it("says what it can when it can't tell the folder, or the process", () => {
+    const noFolder = describeFound(
+      server,
+      200,
+      { pid: 7, command: "node.exe", cwd: null },
+      dirs,
+    );
+    expect(noFolder.warning).toBeNull();
+    expect(noFolder.notStarted).toBe(
+      "versioncam didn't start the app. Process 7 (node.exe) was already " +
+        "serving http://localhost:3000. If that's another app, stop it, or " +
+        "serve this app on another port and change the port in your versioncam config.",
+    );
+    const nobody = describeFound(server, 200, null, dirs);
+    expect(nobody.warning).toBeNull();
+    expect(nobody.notStarted).toContain(
+      "Something was already serving http://localhost:3000, and versioncam " +
+        "couldn't tell which process it was.",
+    );
+  });
 });
 
 describe("withApp", () => {

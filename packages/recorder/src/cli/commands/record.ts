@@ -50,7 +50,9 @@ export async function record(argv: string[]): Promise<number> {
     return 1;
   }
 
-  return drivingApp(config, () => recordAll(config, clips, draft, replay));
+  return drivingApp(config, (app) =>
+    recordAll(config, clips, draft, replay, app.notStarted),
+  );
 }
 
 /**
@@ -72,6 +74,7 @@ async function recordAll(
   clips: ClipDefinition[],
   draft: boolean,
   replay: ReplayMode | undefined,
+  notStarted: string | null,
 ): Promise<number> {
   const browser = await launchBrowser();
   const failures: { id: string; error: Error }[] = [];
@@ -83,6 +86,7 @@ async function recordAll(
         const { timeline, cost } = await runClip(browser, config, clip, {
           draft,
           replay,
+          notStarted,
         });
         // Both seconds are named. The line used to print "(7.5s) … — 2.6s" and
         // leave the reader to work out that the first is the clip and the

@@ -142,6 +142,11 @@ export type RunClipOptions = {
   replay?: ReplayMode;
   /** How long a page may take to arrive, for a test that cannot wait 90 s. */
   arriveWithinMs?: number;
+  /**
+   * Said at the end of a failure: that versioncam did not start the app, and
+   * which process was serving it. The command's `AppHandle.notStarted`.
+   */
+  notStarted?: string | null;
 };
 
 export async function runClip(
@@ -315,6 +320,11 @@ export async function runClip(
       const pushed = await reloaded();
       if (pushed) (error as Error).message += `\n\n${pushed}`;
       if (thrown.length > 0) (error as Error).message += `\n\n${threw()}`;
+      // Last, because it is not a cause but a doubt about everything above:
+      // whose app this was.
+      if (runOptions.notStarted) {
+        (error as Error).message += `\n\n${runOptions.notStarted}`;
+      }
       throw error;
     }
     const missing = replay?.failure();

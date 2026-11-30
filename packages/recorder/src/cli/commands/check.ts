@@ -41,13 +41,16 @@ export async function check(argv: string[]): Promise<number> {
     return 1;
   }
 
-  return drivingApp(config, () => checkAll(config, clips, reportPath));
+  return drivingApp(config, (app) =>
+    checkAll(config, clips, reportPath, app.notStarted),
+  );
 }
 
 async function checkAll(
   config: ResolvedConfig,
   clips: ClipDefinition[],
   reportPath: string | null,
+  notStarted: string | null,
 ): Promise<number> {
   const browser = await launchBrowser();
   const failures: { id: string; error: Error }[] = [];
@@ -55,7 +58,7 @@ async function checkAll(
   try {
     for (const clip of clips) {
       try {
-        await runClip(browser, config, clip);
+        await runClip(browser, config, clip, { notStarted });
         process.stdout.write(`PASS  ${clip.id}\n`);
       } catch (error) {
         failures.push({ id: clip.id, error: error as Error });
