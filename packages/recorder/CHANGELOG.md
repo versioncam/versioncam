@@ -8,35 +8,62 @@ and its entry here says how.
 
 ## Unreleased
 
+## 0.9.0 (2026-11-30)
+
+This version adds guides, which are experimental: a clip can also be a
+guide, used as a player that steps through the film or as the steps as text.
+It also fixes a replay beside a `login` hook, which could miss requests the
+page made and could keep the sign-in, password and all. **If you recorded a
+replay with a `login` hook on 0.8.1 or earlier, record it again once.** A
+clip with no guide, and not both a `login` hook and a replay, records
+exactly as 0.8.1 does. Nothing else changes in the config or the clip DSL.
+
 ### Added
 
-- `versioncam cloud embed` prints a fifth snippet when version.cam gives it:
-  the iframe as JSX, for MDX on Docusaurus, Nextra or Fumadocs. Docusaurus
-  fails its build on the HTML iframe, because React won't take a `style`
-  written as a string.
-- `versioncam cloud embed` prints a GitBook snippet when version.cam gives it:
-  the block of our GitBook integration, as a repository synced with Git Sync
-  writes it, after the line that says where to install the integration.
-- The README has a new section, *Embed a clip*. It says which snippet plays on
-  which docs platform, and the date we tested each one.
+- `guide: true` in a clip's options asks for a guide. While the clip
+  records, the recorder reads what each step's control is called, the words
+  on screen and the name a screen reader hears, and keeps it in
+  `controls.json` beside the timeline. A clip without it is not read.
+- `versioncam guide <id>` writes the guide from the recording and its film.
+  `player.html` is the film and the steps in one file: it plays like a
+  video, or with `?mode=steps` it stops before each step, with the step's
+  sentence in a bar under the film, and waits for a click, the right arrow
+  or the step's own key. `guide.md` is the steps as text, numbered sentences
+  that name each control, with a picture of each in `steps/`.
+  `preview.html` puts everything on one page, for the author to check.
+  `--against <guide.json>` says what changed since an earlier guide, and
+  `--strict` exits 1 when a step can't be followed from its words, for CI.
+- `versioncam publish` sends a clip's steps with it when version.cam asks
+  for them, so version.cam can play the clip stepping and show its steps as
+  text. A version.cam that doesn't ask gets nothing, and the publish goes on
+  as before. A guide never stops a clip's video from being published: steps
+  over one of version.cam's limits (64 kB, 200 steps, 2,000 characters in a
+  step's sentence or note) are left out, and the publish says which limit
+  and that the video went without them, as `guide --strict` does first. If
+  version.cam refuses a clip's steps for any other reason, the clip is
+  published without them, and the publish says why.
+- `versioncam cloud embed` prints every further snippet version.cam gives,
+  with the sentence it comes with, such as the player stepping.
+- For what a recording can't see: Playwright's `.describe("the left editor")`
+  on a locator names a control that shows no words, and
+  `offCamera(fn, { guide: "…" })` says what a reader does while the clip
+  works off camera. `dsl.md` has both.
+- A failure on a locator with a description prints its selector as well.
+- The README has a section, *Guides (experimental)*, and the authoring skill
+  makes a guide when you ask it for one.
+
+Guides are experimental, so the player and what `guide` writes may change
+in any later version.
 
 ### Changed
 
-- The README's *Phone and desktop in one link* says how version.cam now picks
-  the phone clip: the element measures the window, not the column it sits in,
-  and the plain iframe always shows the desktop clip. Before, a docs site's
-  column, which is under 768 pixels wide on a desktop too, showed the phone
-  clip.
 - With a `login` hook and a `replay`, `open` now loads the page twice. The
   hook signs in on a first load that goes to your live app, and the clip
   films a second load of the address the hook left the page on. Such a clip
   takes one page load longer to record. Cookies, `localStorage` and
   `sessionStorage` are still there on the second load, and anything the hook
   changed only in the page's memory is not. A clip without a `replay`, or
-  with `replay.mode: "live"`, loads its page once, as before. **Record these
-  clips' replays again once** (`versioncam record <id> --replay record`): a
-  replay recorded with a `login` hook on 0.8.1 or earlier can be missing
-  requests, and the clip then fails and names them.
+  with `replay.mode: "live"`, loads its page once, as before.
 
 ### Fixed
 
@@ -54,6 +81,17 @@ and its entry here says how.
     recorded, with the password in it. If your hook doesn't wait for the
     sign-in to finish, search your replay files for the password, and
     change it if you committed one.
+
+  If you recorded a replay with a `login` hook on 0.8.1 or earlier,
+  record it again once: `versioncam record <id> --replay record`. Until you
+  do, it can be missing requests, and the clip then fails and names them.
+
+### Known limit
+
+- On one open-source app, one recording in 55 made with `guide: true`
+  differed from the others in one frame of a hover fade, and we haven't found
+  why. If `versioncam stability` fails only with `guide: true`, please tell us
+  in the [issues](https://github.com/versioncam/versioncam/issues).
 
 ## 0.8.1 (2026-11-11)
 
@@ -121,6 +159,11 @@ changes in the clip DSL.
   replay file beside the clip.
 - The first ten people who ask get Pro for a year. The READMEs, the skill and
   `cloud plan` say so where they said "until the beta ends".
+- The README's *Phone and desktop in one link* says how version.cam now picks
+  the phone clip: the element measures the window, not the column it sits in,
+  and the plain iframe always shows the desktop clip. Before, a docs site's
+  column, which is under 768 pixels wide on a desktop too, showed the phone
+  clip.
 
 ### Fixed
 
