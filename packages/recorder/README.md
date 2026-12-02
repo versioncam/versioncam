@@ -964,8 +964,7 @@ that failed.
 
 ### Plans
 
-Priced per project, not per seat. The prices are marked "planned" because we
-will confirm them after the first invoices.
+Priced per project, not per seat.
 
 Free is for public repositories only, so it has no private projects. It
 covers three projects, ten clips a project, five branches a project, thirty
@@ -981,12 +980,14 @@ minutes and 20 GB a project. Each project also gets ten hours of rendering and
 GitHub issue when a clip breaks. Max costs $145 a month, or $1,450 a year, for
 up to ten private projects, each with everything Pro has.
 
-The recorder and the Action are free on every plan. version.cam is in private
-beta, so you can't buy a plan yet and we don't ask for a card. Free works for
-anyone who signs in, for public repositories. The first ten people who ask at
-hello@version.cam get Pro for free for a year. An account made during
-the beta pays 20% less for Pro or Max for twelve months, with the code
-FOUNDING.
+The recorder and the Action are free on every plan. Free works for anyone who
+signs in, for public repositories. Accounts made before 1 February 2027 get
+thirty days of Pro for free, with no card. You can buy Pro or Max from
+1 January 2027. The first 100 customers who subscribe by 31 January 2027 pay
+half price for as long as they stay subscribed: $17.50 a private project a
+month for Pro, and $72.50 a month for Max. Nobody types a code. The upgrade
+page keeps your place, and checkout takes the half price off.
+`npx versioncam cloud plan` says how many places are left.
 
 ### When a clip breaks
 

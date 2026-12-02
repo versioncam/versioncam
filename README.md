@@ -137,11 +137,11 @@ version.cam is the hosted service. It hosts each published clip at a
 permanent link that only plays the newest version from your default branch
 that passed, for READMEs, docs and pull requests. Free is for public
 repositories only. Pro costs $35 per private project a month, and Max costs
-$145 a month for up to ten private projects. Nobody has paid yet. version.cam
-is in private beta, so you can't buy a plan yet and we don't ask for a card.
-Free works for public repositories once you sign in, and the first ten people
-who ask get Pro for free for a year. The README of the package has
-[the limits of each plan](packages/recorder/README.md#plans).
+$145 a month for up to ten private projects. Accounts made before 1 February
+2027 get thirty days of Pro for free, with no card. You can buy a plan from
+1 January 2027, and the first 100 customers who subscribe by 31 January 2027
+pay half price for as long as they stay subscribed. The README of the package
+has [the limits of each plan](packages/recorder/README.md#plans).
 
 ## The idea in one paragraph
 

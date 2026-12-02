@@ -292,15 +292,14 @@ that changes something waits for the user's yes.
    the first run on main has finished: `npx versioncam cloud login`." On
    yes, run it as `platform.md` says under *Commands that wait*, and show
    the address and the code. The user approves it in the browser; you never
-   do. Pass on everything the command prints after signing in, the beta
-   sentence included, in the words it uses.
+   do. Pass on everything the command prints after signing in, the line
+   about free Pro included, in the words it uses.
 5. When `ci` said the repository is private, repeat its steps back in the
-   same words and order, and stop at the step that says to email
-   hello@version.cam. The user sends that email from their own address, not
-   you. Say that once Pro is on, `/versioncam status` can show the project's
-   status and the step to install the GitHub App.
-6. Never send an email, never write to hello@version.cam yourself, never
-   approve a code, and never change a plan.
+   same words and order. The user installs the GitHub App and buys a plan in
+   their own browser, not you. Say that `/versioncam status` can show the
+   project's status once the first run on main has finished.
+6. Never send an email, never approve a code, never keep a founding place
+   or buy a plan, and never change a plan.
 
 ## 5. If this was the last round
 
