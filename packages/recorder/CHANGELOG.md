@@ -8,6 +8,12 @@ and its entry here says how.
 
 ## Unreleased
 
+## 0.9.1 (2026-12-02)
+
+A patch: two failures that only said that nothing matched now say what
+caused them. Nothing changes in the config or the clip DSL, and the example
+app's clips record the same frames as on 0.9.0.
+
 ### Added
 
 - A clip that fails names any script of the page that didn't load, with its
