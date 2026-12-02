@@ -206,8 +206,11 @@ type Fake = {
   project: ProjectStatus;
   clip: ClipDetail;
   plans: Record<string, AccountPlan>;
-  /** `/v1/plans`'s `privateBeta`; left out of the answer when undefined. */
-  privateBeta?: { ask: string } | null;
+  /**
+   * What `/v1/plans` says besides its plans: the trial's window, the day
+   * checkout opens, the founding price, or an older service's private beta.
+   */
+  publicPlans?: Record<string, unknown>;
   /** Answer `/v1/me` as a broken proxy would: with the request, token and all. */
   echo?: boolean;
   /** Answer a change's state as the API answers a bug: 500 `internal`. */
@@ -339,15 +342,10 @@ async function fakeApi(): Promise<Fake> {
       return refuse(400, answer, `The sign-in says ${answer}.`);
     }
 
-    // The public price list: no token, and the beta's field as the service
-    // sends it, or not at all, as a service older than the field does.
+    // The public price list: no token, and what it says about buying now
+    // as the service sends it, or nothing, as a service older than it does.
     if (method === "GET" && path === "/v1/plans") {
-      return send(200, {
-        plans: [],
-        ...(fake.privateBeta === undefined
-          ? {}
-          : { privateBeta: fake.privateBeta }),
-      });
+      return send(200, { plans: [], ...fake.publicPlans });
     }
 
     // Everything else is for a person, by their token.
@@ -652,27 +650,32 @@ describe("versioncam cloud login", () => {
     );
   });
 
-  it("offers Pro during the private beta only when the service announces it", async () => {
+  it("says when the account's free Pro ends, only when the service says it is on it", async () => {
     const pc = machine(fake);
+    // On a subscription (the fake's default), or an older service's private
+    // beta in the price list: nothing more than the sign-in.
+    fake.publicPlans = { privateBeta: { ask: "hello@version.cam" } };
     fake.tokenAnswers = ["token"];
     const quiet = await pc.run("login");
     expect(quiet.code).toBe(0);
-    expect(quiet.out).not.toContain("beta");
+    expect(quiet.out).not.toMatch(/beta|first ten|free|email/i);
 
-    fake.privateBeta = { ask: "hello@version.cam" };
+    fake.plans.peter = {
+      ...planOf("peter"),
+      plan: {
+        name: "pro",
+        title: "Pro",
+        source: "beta",
+        until: "2027-01-08T00:00:00.000Z",
+        quantity: 10,
+      },
+    };
     fake.tokenAnswers = ["token"];
-    const offered = await pc.run("login");
-    expect(offered.code).toBe(0);
-    expect(offered.out.split("\n").at(-2)).toBe(
-      "version.cam is in private beta, so you can't buy a plan yet. " +
-        "If you'd like Pro for free during the beta (private repositories, unlimited history, and alerts when a clip breaks), " +
-        "email hello@version.cam and mention your account name, peter. The first ten people who ask get it.",
+    const trial = await pc.run("login");
+    expect(trial.code).toBe(0);
+    expect(trial.out.split("\n").at(-2)).toBe(
+      "peter has Pro for free until 8 January 2027: private repositories, unlimited history, and alerts when a clip breaks.",
     );
-
-    // Something that is not an address is not offered as one.
-    fake.privateBeta = { ask: "write to me" } as { ask: string };
-    fake.tokenAnswers = ["token"];
-    expect((await pc.run("login")).out).not.toContain("beta");
   });
 
   it("names the machine as --label says", async () => {
@@ -881,10 +884,11 @@ describe("a repository's .env", () => {
       expect(JSON.parse(status.out)).toEqual(fake.project);
 
       expect(elsewhere.seen).toEqual([]);
+      // Login asks for the account's plan, to say when free Pro ends.
       expect(fake.seen.map((r) => r.path)).toEqual([
         "/v1/cli/device",
         "/v1/cli/token",
-        "/v1/plans",
+        "/v1/accounts/peter/plan",
         "/v1/projects/acme/app",
       ]);
       expect(existsSync(join(repo, "config"))).toBe(false);
@@ -1709,7 +1713,7 @@ describe("versioncam cloud plan", () => {
       },
     };
     expect((await pc.run("plan", "acme")).out.split("\n")[0]).toBe(
-      "acme is on Pro for 10 private projects until 1 November 2026, free during the beta.",
+      "acme is on Pro for 10 private projects until 1 November 2026, for free.",
     );
     const max = (await pc.run("plan", "globex")).out.split("\n");
     expect(max[0]).toBe("globex is on Max, set by version.cam.");
@@ -1725,24 +1729,21 @@ describe("versioncam cloud plan", () => {
     );
   });
 
-  it("during the private beta, says Pro was given free, and on Free, the mail that asks for it", async () => {
+  it("on Free or the free Pro, says the founding price and the day checkout opens, as the service says them", async () => {
     const pc = machine(fake);
     pc.signIn();
-    fake.privateBeta = { ask: "hello@version.cam" };
-    fake.plans.acme = {
-      ...planOf("acme"),
-      plan: {
-        name: "pro",
-        title: "Pro",
-        source: "override",
-        until: "2027-12-05T00:00:00.000Z",
-        quantity: 10,
+    fake.publicPlans = {
+      beta: { opens: "2000-01-01", closes: "2999-01-01", days: 30 },
+      checkout: { opens: "2027-01-01" },
+      founding: {
+        percentOff: 50,
+        months: null,
+        customers: 100,
+        until: "2999-01-31",
+        left: 87,
       },
+      privateBeta: null,
     };
-    expect((await pc.run("plan", "acme")).out.split("\n")[0]).toBe(
-      "acme is on Pro for 10 private projects until 5 December 2027, free for a year.",
-    );
-
     fake.plans.peter = {
       account: "peter",
       plan: {
@@ -1758,22 +1759,56 @@ describe("versioncam cloud plan", () => {
     expect((await pc.run("plan", "peter")).out).toBe(
       "peter is on Free.\n" +
         FREE +
-        "\n" +
-        "Pro is free for a year for the first ten people who ask. To ask, send this to hello@version.cam from the address GitHub has for you:\n" +
-        "  Subject: Pro for peter during the beta\n" +
-        "  Please switch on Pro for my account peter.\n" +
-        "\n" +
+        "The first 100 customers pay half price for as long as they stay subscribed. 87 places are left, until 31 January 2999.\n" +
+        "Checkout opens on 1 January 2027. Until then, you can keep a founding place on the upgrade page.\n" +
         "Upgrade or change plans: https://app.version.cam/upgrade?account=peter\n" +
         "Billing: https://app.version.cam/billing?account=peter\n",
     );
 
-    // Once the service stops announcing it, the command stops offering it.
-    fake.privateBeta = null;
-    const after = (await pc.run("plan", "peter")).out;
-    expect(after).not.toContain("private beta");
-    expect((await pc.run("plan", "acme")).out.split("\n")[0]).toBe(
+    // Given by version.cam: nothing to buy, and no "free for a year".
+    fake.plans.acme = {
+      ...planOf("acme"),
+      plan: {
+        name: "pro",
+        title: "Pro",
+        source: "override",
+        until: "2027-12-05T00:00:00.000Z",
+        quantity: 10,
+      },
+    };
+    const given = (await pc.run("plan", "acme")).out;
+    expect(given.split("\n")[0]).toBe(
       "acme is on Pro for 10 private projects until 5 December 2027, set by version.cam.",
     );
+    expect(given).not.toContain("founding");
+
+    // Checkout open, one place left; then an older service, or none left:
+    // only what the service says.
+    fake.publicPlans = {
+      checkout: null,
+      founding: {
+        percentOff: 50,
+        months: null,
+        customers: 100,
+        until: "2999-01-31",
+        left: 1,
+      },
+    };
+    const open = (await pc.run("plan", "peter")).out;
+    expect(open).toContain(
+      "The first 100 customers pay half price for as long as they stay subscribed. 1 place is left, until 31 January 2999.\n" +
+        "Upgrade or change plans:",
+    );
+    expect(open).not.toContain("Checkout opens");
+    for (const older of [{ privateBeta: { ask: "hello@version.cam" } }, {}]) {
+      fake.publicPlans = older;
+      expect((await pc.run("plan", "peter")).out).toBe(
+        "peter is on Free.\n" +
+          FREE +
+          "Upgrade or change plans: https://app.version.cam/upgrade?account=peter\n" +
+          "Billing: https://app.version.cam/billing?account=peter\n",
+      );
+    }
   });
 });
 

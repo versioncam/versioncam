@@ -184,12 +184,31 @@ export type AccountPlan = {
 
 /**
  * `GET /v1/plans`, the public price list, of which the command line reads
- * one field. `privateBeta` is where to ask for Pro while the beta is private,
- * and null or absent when it is not: the command line never assumes a beta
- * the server did not announce, so no installed copy goes on offering one
- * after it ends.
+ * what it says about buying now (src/cli/commands/ci.ts, `offerOf`): the
+ * trial's window, the day checkout opens while it is closed, and the
+ * founding price with the places left. Each is optional, since an older
+ * service sends none of them, and the command line never assumes one the
+ * service did not send, so no installed copy goes on announcing it after
+ * it ends.
  */
 export type PublicPlans = {
+  /** The trial's window: an account made or first seen inside it gets `days` of Pro. */
+  beta?: { opens: string | null; closes: string | null; days: number } | null;
+  /** While checkout is closed, the day it opens; null once it is open. */
+  checkout?: { opens: string } | null;
+  /** The founding price: its terms, its last day and how many places are left. */
+  founding?: {
+    percentOff: number;
+    /** How long a subscription keeps it; null is for as long as it runs. */
+    months: number | null;
+    customers: number;
+    until: string;
+    left: number;
+  } | null;
+  /**
+   * An older service's offer of Pro to whoever wrote in, which 0.9.1 and
+   * earlier printed. Always null since the trial opened, and no longer read.
+   */
   privateBeta?: { ask: string } | null;
 };
 

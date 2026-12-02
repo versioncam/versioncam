@@ -9,7 +9,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { askOf, runCi, secretsRead, withoutComments, workflow } from "./ci.js";
+import { saveCredential } from "../../cloud/credentials.js";
+import {
+  offerOf,
+  runCi,
+  secretsRead,
+  withoutComments,
+  workflow,
+} from "./ci.js";
 
 /**
  * `versioncam ci` in a throwaway repository, with GitHub's API and
@@ -34,6 +41,8 @@ type Answers = {
   github?: number | "throw";
   /** What `/v1/plans` answers; unset, it is unreachable. */
   plans?: unknown;
+  /** What `/v1/accounts/acme/plan` answers; unset, it is unreachable. */
+  account?: unknown;
 };
 
 type Run = { code: number; out: string; err: string; asked: string[] };
@@ -80,6 +89,15 @@ function repository({
         }
         if (at === "https://api.version.cam/v1/plans" && "plans" in answers) {
           return new Response(JSON.stringify(answers.plans), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        if (
+          at === "https://api.version.cam/v1/accounts/acme/plan" &&
+          "account" in answers
+        ) {
+          return new Response(JSON.stringify(answers.account), {
             status: 200,
             headers: { "content-type": "application/json" },
           });
@@ -198,31 +216,110 @@ describe("versioncam ci", () => {
     );
   });
 
+  // The trial's window, open whenever this runs, and checkout closed: as
+  // version.cam's price list says it in December 2026.
+  const december = {
+    plans: [],
+    beta: { opens: "2000-01-01", closes: "2999-01-01", days: 30 },
+    checkout: { opens: "2027-01-01" },
+    founding: {
+      percentOff: 50,
+      months: null,
+      customers: 100,
+      until: "2999-01-31",
+      left: 87,
+    },
+    privateBeta: null,
+  };
+  const PRIVATE =
+    "This repository is private. The workflow will still check your clips on every pull request. ";
+  const APP_STEP =
+    "install the Versioncam GitHub App on this repository at https://github.com/apps/versioncam, so version.cam knows who may see the clips";
+
   it("asks GitHub without a token, and says how a private repository gets its clips hosted", async () => {
     const repo = repository();
-    const beta = await repo.run([], {
-      github: 404,
-      plans: { plans: [], privateBeta: { ask: "hello@version.cam" } },
-    });
-    expect(beta.code).toBe(0);
-    expect(beta.out).toBe(
+    const trial = await repo.run([], { github: 404, plans: december });
+    expect(trial.code).toBe(0);
+    expect(trial.out).toBe(
       PUBLIC +
-        "This repository is private. The workflow will still check your clips on every pull request. " +
-        "version.cam hosts clips from private repositories on the Pro plan, which is free for a year for the first ten people who ask. " +
+        PRIVATE +
+        "version.cam hosts clips from private repositories on the Pro plan. " +
+        "A new account has Pro for free for 30 days, with no card. " +
         "In this order: run `npx versioncam cloud login` to create your account; " +
-        "email hello@version.cam with the account name it prints; " +
-        "once Pro is on, install the Versioncam GitHub App on this repository at https://github.com/apps/versioncam, so version.cam knows who may see the clips; " +
-        "then push to main.\n" +
+        `then ${APP_STEP}; then push to main. ` +
+        "To keep Pro after that: https://app.version.cam/upgrade?account=acme (checkout opens on 1 January 2027).\n" +
         INSTALL,
     );
-    expect(beta.asked).toEqual([
+    expect(trial.asked).toEqual([
       "https://api.github.com/repos/acme/app",
       "https://api.version.cam/v1/plans",
     ]);
+    expect(trial.out).not.toMatch(/beta|first ten|email|write to/i);
+  });
 
-    // No beta announced, or no answer: no beta offered.
+  it("says when the account's free Pro ends, when this machine is signed in", async () => {
+    const repo = repository();
+    saveCredential(repo.env, "https://api.version.cam", {
+      token: "vc_made_up_for_the_test",
+      login: "acme",
+      expiresAt: "2999-01-01T00:00:00.000Z",
+    });
+    const signedIn = await repo.run([], {
+      github: 404,
+      plans: december,
+      account: {
+        account: "acme",
+        plan: {
+          name: "pro",
+          title: "Pro",
+          source: "beta",
+          until: "2027-01-08T00:00:00.000Z",
+          quantity: 10,
+        },
+        upgrade: "https://app.version.cam/upgrade?account=acme",
+        billing: null,
+      },
+    });
+    expect(signedIn.out).toBe(
+      PUBLIC +
+        PRIVATE +
+        "version.cam hosts clips from private repositories on the Pro plan, and acme has Pro for free until 8 January 2027. " +
+        `In this order: ${APP_STEP}; then push to main. ` +
+        "To keep Pro after that: https://app.version.cam/upgrade?account=acme (checkout opens on 1 January 2027).\n" +
+        INSTALL,
+    );
+    // Signed in, but the account answers nothing: as if it were not.
+    const unanswered = await repo.run(["--force"], {
+      github: 404,
+      plans: december,
+    });
+    expect(unanswered.out).toContain("A new account has Pro for free");
+  });
+
+  it("points to the upgrade page outside the trial's window, and never to the private beta", async () => {
+    const closedWindow = {
+      ...december,
+      beta: { opens: null, closes: null, days: 30 },
+    };
+    const closed = await repository().run([], {
+      github: 404,
+      plans: closedWindow,
+    });
+    expect(closed.out).toBe(
+      PUBLIC +
+        PRIVATE +
+        "version.cam hosts clips from private repositories on the Pro plan. " +
+        "In this order: run `npx versioncam cloud login` to create your account; " +
+        "switch to Pro at https://app.version.cam/upgrade?account=acme (checkout opens on 1 January 2027); " +
+        `then ${APP_STEP}; then push to main.\n` +
+        INSTALL,
+    );
+
+    // Checkout open, an older service's private beta, or no answer: the
+    // upgrade page, and nothing of a beta or of writing to us.
     for (const plans of [
-      { plans: [], privateBeta: null },
+      { plans: [], checkout: null, privateBeta: null },
+      { plans: [], privateBeta: { ask: "hello@version.cam" } },
       { plans: [] },
       undefined,
     ]) {
@@ -232,12 +329,11 @@ describe("versioncam ci", () => {
       );
       expect(after.out).toBe(
         PUBLIC +
-          "This repository is private. The workflow will still check your clips on every pull request. " +
+          PRIVATE +
           "version.cam hosts clips from private repositories on the Pro plan. " +
           "In this order: run `npx versioncam cloud login` to create your account; " +
           "switch to Pro at https://app.version.cam/upgrade?account=acme; " +
-          "then install the Versioncam GitHub App on this repository at https://github.com/apps/versioncam, so version.cam knows who may see the clips; " +
-          "then push to main.\n" +
+          `then ${APP_STEP}; then push to main.\n` +
           INSTALL,
       );
     }
@@ -464,13 +560,65 @@ describe("the secrets a config reads", () => {
   });
 });
 
-describe("the private beta's address", () => {
-  it("is taken only as an email address", () => {
-    expect(askOf({ ask: "hello@version.cam" })).toBe("hello@version.cam");
-    expect(askOf(null)).toBeNull();
-    expect(askOf(undefined)).toBeNull();
-    expect(askOf({ ask: "" })).toBeNull();
-    expect(askOf({ ask: "run this; rm -rf /" })).toBeNull();
+describe("what the price list says about buying now", () => {
+  const now = new Date("2026-12-10T12:00:00.000Z");
+  const answer = {
+    plans: [],
+    beta: { opens: "2026-12-02", closes: "2027-02-01", days: 30 },
+    checkout: { opens: "2027-01-01" },
+    founding: {
+      percentOff: 50,
+      months: null,
+      customers: 100,
+      until: "2027-01-31",
+      left: 87,
+    },
+  };
+
+  it("is the trial, the day checkout opens and the founding price, as the service says them", () => {
+    expect(offerOf(answer, now)).toEqual({
+      trialDays: 30,
+      checkoutOpens: "2027-01-01",
+      founding: {
+        percentOff: 50,
+        customers: 100,
+        until: "2027-01-31",
+        left: 87,
+      },
+    });
+  });
+
+  it("says nothing the service did not, or that has ended", () => {
+    const nothing = { trialDays: null, checkoutOpens: null, founding: null };
+    // An older service, no answer, or something else.
+    for (const plans of [
+      { plans: [], privateBeta: { ask: "hello@version.cam" } },
+      null,
+      undefined,
+      "Service Unavailable",
+    ])
+      expect(offerOf(plans, now)).toEqual(nothing);
+    // After the window, after the last day, with no places left.
+    const february = new Date("2027-02-01T00:00:00.000Z");
+    expect(offerOf(answer, february)).toMatchObject({
+      trialDays: null,
+      founding: null,
+    });
+    expect(
+      offerOf({ ...answer, founding: { ...answer.founding, left: 0 } }, now)
+        .founding,
+    ).toBeNull();
+    // Fields that are not what they say.
+    expect(
+      offerOf(
+        {
+          beta: { opens: "2026-12-02", closes: "2027-02-01", days: "30" },
+          checkout: { opens: "soon; rm -rf /" },
+          founding: { ...answer.founding, until: "whenever" },
+        },
+        now,
+      ),
+    ).toEqual(nothing);
   });
 });
 

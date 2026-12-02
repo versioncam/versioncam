@@ -9,6 +9,7 @@ import {
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { cloudClient } from "../../cloud/client.js";
+import { readCredential } from "../../cloud/credentials.js";
 import { githubRepository } from "../../cloud/repository.js";
 import { inheritedEnv } from "../../env.js";
 import { findConfigFile, NO_CONFIG } from "../../loader.js";
@@ -217,20 +218,32 @@ export async function runCi(argv: string[], io: CiIo): Promise<number> {
   }
 
   if (seen === "private") {
-    const beta = await privateBeta(io);
+    const offer = await offerFrom(io);
+    const trial = await trialOf(io, owner);
+    const upgrade = `https://app.version.cam/upgrade?account=${owner}`;
+    // Where to buy, with the day checkout opens while it is closed.
+    const buy =
+      upgrade +
+      (offer.checkoutOpens
+        ? ` (checkout opens on ${dayInWords(offer.checkoutOpens)})`
+        : "");
+    const install = `install the Versioncam GitHub App on this repository at ${APP_URL}, so version.cam knows who may see the clips`;
     lines.push(
       "This repository is private. The workflow will still check your clips on every pull request. " +
-        (beta
-          ? "version.cam hosts clips from private repositories on the Pro plan, which is free for a year for the first ten people who ask. " +
-            "In this order: run `npx versioncam cloud login` to create your account; " +
-            `email ${beta} with the account name it prints; ` +
-            `once Pro is on, install the Versioncam GitHub App on this repository at ${APP_URL}, so version.cam knows who may see the clips; ` +
-            `then push to ${branch}.`
-          : "version.cam hosts clips from private repositories on the Pro plan. " +
-            "In this order: run `npx versioncam cloud login` to create your account; " +
-            `switch to Pro at https://app.version.cam/upgrade?account=${owner}; ` +
-            `then install the Versioncam GitHub App on this repository at ${APP_URL}, so version.cam knows who may see the clips; ` +
-            `then push to ${branch}.`),
+        (trial
+          ? `version.cam hosts clips from private repositories on the Pro plan, and ${owner} has Pro for free until ${dayInWords(trial)}. ` +
+            `In this order: ${install}; then push to ${branch}. ` +
+            `To keep Pro after that: ${buy}.`
+          : offer.trialDays
+            ? "version.cam hosts clips from private repositories on the Pro plan. " +
+              `A new account has Pro for free for ${offer.trialDays} days, with no card. ` +
+              "In this order: run `npx versioncam cloud login` to create your account; " +
+              `then ${install}; then push to ${branch}. ` +
+              `To keep Pro after that: ${buy}.`
+            : "version.cam hosts clips from private repositories on the Pro plan. " +
+              "In this order: run `npx versioncam cloud login` to create your account; " +
+              `switch to Pro at ${buy}; ` +
+              `then ${install}; then push to ${branch}.`),
     );
   } else if (seen === "unknown") {
     if (repo === null) {
@@ -531,30 +544,127 @@ export async function visibility(
   }
 }
 
-/**
- * Where to ask for Pro during the private beta, when version.cam says the
- * beta is private, else null. The wording comes from the server so that no
- * installed copy keeps offering a beta after it ends.
- */
-async function privateBeta(io: CiIo): Promise<string | null> {
+/** The service's address, and a fetch that gives up after the timeout. */
+function service(io: CiIo): { api: string; fetch: typeof fetch } {
   const api = (io.env.VERSIONCAM_API || DEFAULT_API).replace(/\/+$/, "");
   const timeout = io.timeoutMs ?? TIMEOUT_MS;
-  const fetchWithin: typeof fetch = (url, init) =>
-    io.fetch(url, { ...init, signal: AbortSignal.timeout(timeout) });
+  return {
+    api,
+    fetch: (url, init) =>
+      io.fetch(url, { ...init, signal: AbortSignal.timeout(timeout) }),
+  };
+}
+
+/** What version.cam's price list says now; nothing on no answer. */
+async function offerFrom(io: CiIo): Promise<Offer> {
   try {
-    const plans = await cloudClient({ api, fetch: fetchWithin }).plans();
-    return askOf(plans?.privateBeta);
+    return offerOf(await cloudClient(service(io)).plans(), new Date());
+  } catch {
+    return offerOf(null, new Date());
+  }
+}
+
+/**
+ * When the account's free Pro ends, if this machine is signed in to
+ * version.cam (`versioncam cloud login`) and the account is on it; else
+ * null. Without a sign-in, or with no answer, the command says how a new
+ * account gets Pro instead.
+ */
+async function trialOf(io: CiIo, owner: string): Promise<string | null> {
+  const { api, fetch } = service(io);
+  const credential = readCredential(io.env, api);
+  if (!credential) return null;
+  try {
+    const { plan } = await cloudClient({
+      api,
+      token: credential.token,
+      fetch,
+    }).plan(owner);
+    return plan.source === "beta" && typeof plan.until === "string"
+      ? plan.until
+      : null;
   } catch {
     return null;
   }
 }
 
-/** The address to ask, from `/v1/plans`'s `privateBeta`, if it is one. */
-export function askOf(field: unknown): string | null {
-  const ask = (field as { ask?: unknown } | null | undefined)?.ask;
-  return typeof ask === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ask)
-    ? ask
-    : null;
+/**
+ * What version.cam's price list (`/v1/plans`) says about buying now, as the
+ * command line repeats it: the days of Pro a new account gets while the
+ * trial's window is open, the day checkout opens while it is closed, and
+ * the founding price while places are left. Each comes from the service and
+ * is checked here, never assumed, so no installed copy goes on announcing a
+ * trial, a closed checkout or a founding price after it has ended. An older
+ * service's `privateBeta` (Pro for whoever wrote in) is no longer read.
+ */
+export type Offer = {
+  /** Days of free Pro for a new account, or null outside the window. */
+  trialDays: number | null;
+  /** The day checkout opens, `YYYY-MM-DD`, while it is closed. */
+  checkoutOpens: string | null;
+  /** The founding price, while places are left and its last day has not passed. */
+  founding: {
+    percentOff: number;
+    customers: number;
+    /** Its last day, `YYYY-MM-DD`. */
+    until: string;
+    left: number;
+  } | null;
+};
+
+const DAY = /^\d{4}-\d{2}-\d{2}/;
+
+export function offerOf(plans: unknown, now: Date): Offer {
+  const answer = (plans ?? {}) as Record<string, unknown>;
+  const at = now.toISOString();
+  const window = answer.beta as
+    { opens?: unknown; closes?: unknown; days?: unknown } | null | undefined;
+  const trialDays =
+    typeof window?.opens === "string" &&
+    typeof window.closes === "string" &&
+    typeof window.days === "number" &&
+    window.days > 0 &&
+    window.opens <= at &&
+    at < window.closes
+      ? window.days
+      : null;
+  const opens = (answer.checkout as { opens?: unknown } | null | undefined)
+    ?.opens;
+  const founding = answer.founding as
+    Record<string, unknown> | null | undefined;
+  return {
+    trialDays,
+    checkoutOpens:
+      typeof opens === "string" && DAY.test(opens) ? opens.slice(0, 10) : null,
+    founding:
+      founding &&
+      typeof founding.percentOff === "number" &&
+      typeof founding.customers === "number" &&
+      typeof founding.left === "number" &&
+      founding.left > 0 &&
+      typeof founding.until === "string" &&
+      DAY.test(founding.until) &&
+      at.slice(0, 10) <= founding.until.slice(0, 10)
+        ? {
+            percentOff: founding.percentOff,
+            customers: founding.customers,
+            until: founding.until.slice(0, 10),
+            left: founding.left,
+          }
+        : null,
+  };
+}
+
+/** "1 January 2027", in UTC, as version.cam's pages and mails say a day. */
+export function dayInWords(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(date);
 }
 
 /** The default branch, from the remote's HEAD when git knows it, else `main`. */

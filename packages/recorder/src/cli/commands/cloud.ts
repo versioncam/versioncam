@@ -40,7 +40,7 @@ import {
   type Clock,
 } from "../../cloud/wait.js";
 import { inheritedEnv, loadedFrom } from "../../env.js";
-import { askOf, defaultBranchIn } from "./ci.js";
+import { dayInWords, defaultBranchIn, offerOf, type Offer } from "./ci.js";
 import { DEFAULT_API } from "../../publish/protocol.js";
 import { USAGE } from "../usage.js";
 
@@ -420,31 +420,53 @@ async function login(c: Context): Promise<number> {
       `Your token is saved in ${shown(path, c.io)}${private_}.\n`,
   );
   // The one moment everyone who will ever use version.cam reads this
-  // command's output, so the offer is made here rather than only on the
-  // upgrade page, which a person who stays in a terminal never opens.
-  const ask = await privateBeta(c);
-  if (ask) {
+  // command's output, so a person who stays in a terminal learns here that
+  // the account has free Pro, and until when, which the service says.
+  const until = await trialUntil(c, token, who);
+  if (until) {
     c.io.out(
-      "version.cam is in private beta, so you can't buy a plan yet. " +
-        "If you'd like Pro for free during the beta (private repositories, unlimited history, and alerts when a clip breaks), " +
-        `email ${ask} and mention your account name, ${plainLine(who)}. ` +
-        "The first ten people who ask get it.\n",
+      `${plainLine(who)} has Pro for free until ${day(until, c.io, "long")}: ` +
+        "private repositories, unlimited history, and alerts when a clip breaks.\n",
     );
   }
   return 0;
 }
 
 /**
- * Where to ask for Pro while the beta is private, as version.cam's price
- * list says, or null: not private, an older service without the field, or
- * no answer. Never an error, since it only adds a sentence.
+ * When the account's free Pro ends, if it is on it, by the token just
+ * issued; else null. Never an error, since it only adds a sentence.
  */
-async function privateBeta(c: Context): Promise<string | null> {
+async function trialUntil(
+  c: Context,
+  token: string,
+  account: string,
+): Promise<string | null> {
   try {
-    const plans = await cloudClient({ api: c.api, fetch: c.io.fetch }).plans();
-    return askOf(plans?.privateBeta);
+    const { plan } = await cloudClient({
+      api: c.api,
+      token,
+      fetch: c.io.fetch,
+    }).plan(account);
+    return plan.source === "beta" && typeof plan.until === "string"
+      ? plan.until
+      : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * What version.cam's price list says about buying now (`offerOf`), or
+ * nothing on no answer. Never an error, since it only adds sentences.
+ */
+async function offerNow(c: Context): Promise<Offer> {
+  try {
+    return offerOf(
+      await cloudClient({ api: c.api, fetch: c.io.fetch }).plans(),
+      new Date(),
+    );
+  } catch {
+    return offerOf(null, new Date());
   }
 }
 
@@ -788,7 +810,7 @@ async function plan(c: Context): Promise<number> {
     c.io.out(json(answer));
     return 0;
   }
-  c.io.out(planText(answer, await privateBeta(c), c.io));
+  c.io.out(planText(answer, await offerNow(c), c.io));
   return 0;
 }
 
@@ -1159,15 +1181,11 @@ const INCLUDES: Record<string, string> = {
     "and alerts by email, Slack or GitHub issue, which you turn on with `npx versioncam cloud set alerts` or on the project's page.",
 };
 
-function planText(
-  answer: AccountPlan,
-  ask: string | null,
-  io: CloudIo,
-): string {
+function planText(answer: AccountPlan, offer: Offer, io: CloudIo): string {
   const { plan } = answer;
   const account = plainLine(answer.account);
   // The private projects the plan covers, as the service counts them: Pro
-  // as many as it pays for (ten in the beta or when version.cam sets it),
+  // as many as it pays for (ten on the trial or when version.cam sets it),
   // and null for any number. Free covers none and Max's sentence says its
   // ten, so neither repeats it here.
   const quantity =
@@ -1179,17 +1197,15 @@ function planText(
           ? ` for ${count(plan.quantity, "private project")}`
           : "";
   const until = plan.until ? ` until ${day(plan.until, io, "long")}` : "";
-  // Why the account is on its plan, which says who can change it. Pro set
-  // by version.cam while the beta is private is the beta's grant.
+  // Why the account is on its plan, which says who can change it. The
+  // service still calls the trial's Pro "beta".
   const source =
     plan.source === "beta"
-      ? ", free during the beta"
+      ? ", for free"
       : plan.source === "subscription"
         ? ", paid by subscription"
         : plan.source === "override"
-          ? ask && plan.name === "pro"
-            ? ", free for a year"
-            : ", set by version.cam"
+          ? ", set by version.cam"
           : "";
   const lines = [
     `${account} is on ${plainLine(plan.title)}${quantity}${until}${source}.`,
@@ -1198,15 +1214,29 @@ function planText(
     ? INCLUDES[plan.name]
     : null;
   if (includes) lines.push(includes);
-  if (plan.name === "free" && ask) {
-    lines.push(
-      "",
-      "Pro is free for a year for the first ten people who ask. " +
-        `To ask, send this to ${ask} from the address GitHub has for you:`,
-      `  Subject: Pro for ${account} during the beta`,
-      `  Please switch on Pro for my account ${account}.`,
-      "",
-    );
+  // What buying looks like now, for an account that does not pay and was
+  // given nothing: the founding price while places are left, and the day
+  // checkout opens while it is closed. Each only as the service says it.
+  if (plan.source === "free" || plan.source === "beta") {
+    const { founding, checkoutOpens } = offer;
+    if (founding) {
+      const off =
+        founding.percentOff === 50
+          ? "half price"
+          : `${founding.percentOff}% less`;
+      lines.push(
+        `The first ${founding.customers} customers pay ${off} for as long as they stay subscribed. ` +
+          `${count(founding.left, "place")} ${founding.left === 1 ? "is" : "are"} left, until ${dayInWords(founding.until)}.`,
+      );
+    }
+    if (checkoutOpens) {
+      lines.push(
+        `Checkout opens on ${dayInWords(checkoutOpens)}.` +
+          (founding
+            ? " Until then, you can keep a founding place on the upgrade page."
+            : ""),
+      );
+    }
   }
   lines.push(
     `Upgrade or change plans: ${plain(answer.upgrade)}`,
