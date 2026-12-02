@@ -231,7 +231,7 @@ export async function runCi(argv: string[], io: CiIo): Promise<number> {
     lines.push(
       "This repository is private. The workflow will still check your clips on every pull request. " +
         (trial
-          ? `version.cam hosts clips from private repositories on the Pro plan, and ${owner} has Pro for free until ${dayInWords(trial)}. ` +
+          ? `version.cam hosts clips from private repositories on the Pro plan, and ${owner} has Pro for free until ${dayInWords(lastDay(trial))}. ` +
             `In this order: ${install}; then push to ${branch}. ` +
             `To keep Pro after that: ${buy}.`
           : offer.trialDays
@@ -644,7 +644,7 @@ export function offerOf(plans: unknown, now: Date): Offer {
       founding.left > 0 &&
       typeof founding.until === "string" &&
       DAY.test(founding.until) &&
-      at.slice(0, 10) <= founding.until.slice(0, 10)
+      now.getTime() < endOfDay(founding.until.slice(0, 10)).getTime()
         ? {
             percentOff: founding.percentOff,
             customers: founding.customers,
@@ -653,6 +653,30 @@ export function offerOf(plans: unknown, now: Date): Offer {
           }
         : null,
   };
+}
+
+/**
+ * version.cam's days end when they have ended everywhere: at midnight in
+ * UTC-12, noon UTC the next day. So "free until 8 January" and "until
+ * 31 January" hold wherever they are read, and the command line counts
+ * them as the service does.
+ */
+const DAY_MS = 86_400_000;
+const LAST_ZONE_MS = 12 * 3_600_000;
+
+/** When `day` (`YYYY-MM-DD`) has ended everywhere. */
+export function endOfDay(day: string): Date {
+  return new Date(Date.parse(`${day}T00:00:00.000Z`) + DAY_MS + LAST_ZONE_MS);
+}
+
+/**
+ * The last day an end time covers everywhere, as a sentence names it: the
+ * service ends free Pro when that day has ended, so "until" is that day.
+ */
+export function lastDay(until: string): string {
+  const at = Date.parse(until);
+  if (Number.isNaN(at)) return until;
+  return new Date(at - DAY_MS - LAST_ZONE_MS).toISOString().slice(0, 10);
 }
 
 /** "1 January 2027", in UTC, as version.cam's pages and mails say a day. */

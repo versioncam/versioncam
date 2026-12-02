@@ -273,7 +273,8 @@ describe("versioncam ci", () => {
           name: "pro",
           title: "Pro",
           source: "beta",
-          until: "2027-01-08T00:00:00.000Z",
+          // Through 8 January, as the service ends free Pro.
+          until: "2027-01-09T12:00:00.000Z",
           quantity: 10,
         },
         upgrade: "https://app.version.cam/upgrade?account=acme",
@@ -598,14 +599,23 @@ describe("what the price list says about buying now", () => {
       "Service Unavailable",
     ])
       expect(offerOf(plans, now)).toEqual(nothing);
-    // After the window, after the last day, with no places left.
-    const february = new Date("2027-02-01T00:00:00.000Z");
+    // After the window, after the last day (ended everywhere, noon UTC on
+    // 1 February), with no places left, or with no count.
+    expect(
+      offerOf(answer, new Date("2027-02-01T11:59:00.000Z")).founding,
+    ).not.toBeNull();
+    const february = new Date("2027-02-01T12:00:00.000Z");
     expect(offerOf(answer, february)).toMatchObject({
       trialDays: null,
       founding: null,
     });
     expect(
       offerOf({ ...answer, founding: { ...answer.founding, left: 0 } }, now)
+        .founding,
+    ).toBeNull();
+    // The service could not count them: no number, so no founding line.
+    expect(
+      offerOf({ ...answer, founding: { ...answer.founding, left: null } }, now)
         .founding,
     ).toBeNull();
     // Fields that are not what they say.
