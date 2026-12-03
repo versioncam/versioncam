@@ -40,13 +40,7 @@ import {
   type Clock,
 } from "../../cloud/wait.js";
 import { inheritedEnv, loadedFrom } from "../../env.js";
-import {
-  dayInWords,
-  defaultBranchIn,
-  lastDay,
-  offerOf,
-  type Offer,
-} from "./ci.js";
+import { dayInWords, defaultBranchIn, offerOf, type Offer } from "./ci.js";
 import { DEFAULT_API } from "../../publish/protocol.js";
 import { USAGE } from "../usage.js";
 
@@ -431,7 +425,7 @@ async function login(c: Context): Promise<number> {
   const until = await trialUntil(c, token, who);
   if (until) {
     c.io.out(
-      `${plainLine(who)} has Pro for free until ${dayInWords(lastDay(until))}: ` +
+      `${plainLine(who)} has Pro for free until ${dayInWords(until)}: ` +
         "private repositories, unlimited history, and alerts when a clip breaks.\n",
     );
   }
@@ -1202,11 +1196,11 @@ function planText(answer: AccountPlan, offer: Offer, io: CloudIo): string {
         : typeof plan.quantity === "number"
           ? ` for ${count(plan.quantity, "private project")}`
           : "";
-  // Free Pro ends when its last day has ended everywhere, so the sentence
-  // names that day (`lastDay`); any other plan's end is said as it falls
-  // in this machine's time zone.
+  // Free Pro's end comes as its last day at 10:30 UTC, the day the
+  // service's pages name, so it is said by its UTC date; any other plan's
+  // end is said as it falls in this machine's time zone.
   const until = plan.until
-    ? ` until ${plan.source === "beta" ? dayInWords(lastDay(plan.until)) : day(plan.until, io, "long")}`
+    ? ` until ${plan.source === "beta" ? dayInWords(plan.until) : day(plan.until, io, "long")}`
     : "";
   // Why the account is on its plan, which says who can change it. The
   // service still calls the trial's Pro "beta".

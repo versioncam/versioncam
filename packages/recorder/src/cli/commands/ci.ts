@@ -231,7 +231,7 @@ export async function runCi(argv: string[], io: CiIo): Promise<number> {
     lines.push(
       "This repository is private. The workflow will still check your clips on every pull request. " +
         (trial
-          ? `version.cam hosts clips from private repositories on the Pro plan, and ${owner} has Pro for free until ${dayInWords(lastDay(trial))}. ` +
+          ? `version.cam hosts clips from private repositories on the Pro plan, and ${owner} has Pro for free until ${dayInWords(trial)}. ` +
             `In this order: ${install}; then push to ${branch}. ` +
             `To keep Pro after that: ${buy}.`
           : offer.trialDays
@@ -617,15 +617,23 @@ const DAY = /^\d{4}-\d{2}-\d{2}/;
 export function offerOf(plans: unknown, now: Date): Offer {
   const answer = (plans ?? {}) as Record<string, unknown>;
   const at = now.toISOString();
+  // The trial's window, in inclusive days (`opens`, `until`), closing when
+  // its last day has ended everywhere; an older service said `closes`, an
+  // instant, which is read as it was.
   const window = answer.beta as
-    { opens?: unknown; closes?: unknown; days?: unknown } | null | undefined;
-  const trialDays =
+    | { opens?: unknown; until?: unknown; closes?: unknown; days?: unknown }
+    | null
+    | undefined;
+  const opened =
     typeof window?.opens === "string" &&
-    typeof window.closes === "string" &&
-    typeof window.days === "number" &&
-    window.days > 0 &&
-    window.opens <= at &&
-    at < window.closes
+    DAY.test(window.opens) &&
+    now.getTime() >= Date.parse(`${window.opens.slice(0, 10)}T00:00:00.000Z`);
+  const notClosed =
+    typeof window?.until === "string" && DAY.test(window.until)
+      ? now.getTime() < endOfDay(window.until.slice(0, 10)).getTime()
+      : typeof window?.closes === "string" && at < window.closes;
+  const trialDays =
+    opened && notClosed && typeof window?.days === "number" && window.days > 0
       ? window.days
       : null;
   const opens = (answer.checkout as { opens?: unknown } | null | undefined)
@@ -667,16 +675,6 @@ const LAST_ZONE_MS = 12 * 3_600_000;
 /** When `day` (`YYYY-MM-DD`) has ended everywhere. */
 export function endOfDay(day: string): Date {
   return new Date(Date.parse(`${day}T00:00:00.000Z`) + DAY_MS + LAST_ZONE_MS);
-}
-
-/**
- * The last day an end time covers everywhere, as a sentence names it: the
- * service ends free Pro when that day has ended, so "until" is that day.
- */
-export function lastDay(until: string): string {
-  const at = Date.parse(until);
-  if (Number.isNaN(at)) return until;
-  return new Date(at - DAY_MS - LAST_ZONE_MS).toISOString().slice(0, 10);
 }
 
 /** "1 January 2027", in UTC, as version.cam's pages and mails say a day. */

@@ -220,7 +220,7 @@ describe("versioncam ci", () => {
   // version.cam's price list says it in December 2026.
   const december = {
     plans: [],
-    beta: { opens: "2000-01-01", closes: "2999-01-01", days: 30 },
+    beta: { opens: "2000-01-01", until: "2998-12-31", days: 30 },
     checkout: { opens: "2027-01-01" },
     founding: {
       percentOff: 50,
@@ -273,8 +273,9 @@ describe("versioncam ci", () => {
           name: "pro",
           title: "Pro",
           source: "beta",
-          // Through 8 January, as the service ends free Pro.
-          until: "2027-01-09T12:00:00.000Z",
+          // Free Pro through 8 January, as the service sends it: the last
+          // day at 10:30 UTC.
+          until: "2027-01-08T10:30:00.000Z",
           quantity: 10,
         },
         upgrade: "https://app.version.cam/upgrade?account=acme",
@@ -565,7 +566,7 @@ describe("what the price list says about buying now", () => {
   const now = new Date("2026-12-10T12:00:00.000Z");
   const answer = {
     plans: [],
-    beta: { opens: "2026-12-02", closes: "2027-02-01", days: 30 },
+    beta: { opens: "2026-12-02", until: "2027-01-31", days: 30 },
     checkout: { opens: "2027-01-01" },
     founding: {
       percentOff: 50,
@@ -604,6 +605,18 @@ describe("what the price list says about buying now", () => {
     expect(
       offerOf(answer, new Date("2027-02-01T11:59:00.000Z")).founding,
     ).not.toBeNull();
+    // The window's last day, 31 January, counts until it has ended
+    // everywhere, as the founding price's does.
+    expect(
+      offerOf(answer, new Date("2027-02-01T11:59:00.000Z")).trialDays,
+    ).toBe(30);
+    // An older service's window, an instant it closes at, is read as it was.
+    expect(
+      offerOf(
+        { beta: { opens: "2026-12-02", closes: "2027-02-01", days: 30 } },
+        new Date("2027-01-31T23:00:00.000Z"),
+      ).trialDays,
+    ).toBe(30);
     const february = new Date("2027-02-01T12:00:00.000Z");
     expect(offerOf(answer, february)).toMatchObject({
       trialDays: null,
@@ -622,7 +635,7 @@ describe("what the price list says about buying now", () => {
     expect(
       offerOf(
         {
-          beta: { opens: "2026-12-02", closes: "2027-02-01", days: "30" },
+          beta: { opens: "2026-12-02", until: "2027-01-31", days: "30" },
           checkout: { opens: "soon; rm -rf /" },
           founding: { ...answer.founding, until: "whenever" },
         },

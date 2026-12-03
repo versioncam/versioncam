@@ -193,7 +193,15 @@ export type AccountPlan = {
  */
 export type PublicPlans = {
   /** The trial's window: an account made or first seen inside it gets `days` of Pro. */
-  beta?: { opens: string | null; closes: string | null; days: number } | null;
+  beta?: {
+    /** The first day of the window, inclusive. */
+    opens: string | null;
+    /** The last day, inclusive; the window closes when it has ended everywhere. */
+    until?: string | null;
+    /** An older service's instant the window closed at, exclusive. */
+    closes?: string | null;
+    days: number;
+  } | null;
   /** While checkout is closed, the day it opens; null once it is open. */
   checkout?: { opens: string } | null;
   /** The founding price: its terms, its last day and how many places are left. */

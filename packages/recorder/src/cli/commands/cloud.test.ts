@@ -666,8 +666,9 @@ describe("versioncam cloud login", () => {
         name: "pro",
         title: "Pro",
         source: "beta",
-        // Through 8 January, as the service ends free Pro.
-        until: "2027-01-09T12:00:00.000Z",
+        // Free Pro through 8 January, as the service sends it: the last
+        // day at 10:30 UTC.
+        until: "2027-01-08T10:30:00.000Z",
         quantity: 10,
       },
     };
@@ -1688,7 +1689,7 @@ describe("versioncam cloud plan", () => {
         name: "pro",
         title: "Pro",
         source: "beta",
-        until: "2026-11-02T12:00:00.000Z",
+        until: "2026-11-01T10:30:00.000Z",
         quantity: 10,
       },
     };
@@ -1734,7 +1735,7 @@ describe("versioncam cloud plan", () => {
     const pc = machine(fake);
     pc.signIn();
     fake.publicPlans = {
-      beta: { opens: "2000-01-01", closes: "2999-01-01", days: 30 },
+      beta: { opens: "2000-01-01", until: "2998-12-31", days: 30 },
       checkout: { opens: "2027-01-01" },
       founding: {
         percentOff: 50,
