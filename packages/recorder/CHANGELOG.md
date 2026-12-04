@@ -8,6 +8,31 @@ and its entry here says how.
 
 ## Unreleased
 
+## 0.9.2 (2026-12-04)
+
+A patch for what the command line says about version.cam's plans. Nothing
+changes in the config or the clip DSL, and the example app's clips record
+the same frames as on 0.9.1.
+
+### Changed
+
+- The command line no longer says "private beta", and no longer offers Pro
+  to the first ten people who email us. It says what version.cam's price
+  list says about buying now, and only that, so an installed copy stops
+  saying each thing when it ends:
+  - `cloud login` says when your account's free Pro ends, if it is on it.
+  - `cloud plan` says "for free" for that Pro and "set by version.cam" for
+    Pro we gave. To an account on Free or on free Pro, it adds the founding
+    price with how many places are left, and the day checkout opens while
+    it is closed.
+  - `ci` on a private repository says when the account's free Pro ends, if
+    this machine is signed in. Otherwise it says that a new account gets
+    Pro for free, or, when that offer is not running, where to upgrade.
+    The day checkout opens goes beside the upgrade link while it is closed.
+- The READMEs and the skill say the thirty days of free Pro and the
+  founding price. The skill no longer stops at a step that says to email
+  us, and the agent never keeps a founding place or buys a plan.
+
 ## 0.9.1 (2026-12-02)
 
 A patch: two failures that only said that nothing matched now say what
