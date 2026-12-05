@@ -8,6 +8,18 @@ and its entry here says how.
 
 ## Unreleased
 
+## 0.9.3 (2026-12-05)
+
+The package published as 0.9.2 carried 0.9.1's compiled code beside
+0.9.2's README, changelog and skill, so its command line behaves as
+0.9.1's does. This release is 0.9.2 as it was meant: every change listed
+under 0.9.2 below is in this package. Nothing else changes.
+
+### Fixed
+
+- The command line's changes listed under 0.9.2 are in the package. If
+  you installed 0.9.2, update to 0.9.3 to get them.
+
 ## 0.9.2 (2026-12-04)
 
 A patch for what the command line says about version.cam's plans. Nothing
